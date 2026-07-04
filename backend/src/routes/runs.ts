@@ -1,0 +1,307 @@
+import { Router } from 'express';
+import { v4 as uuidv4 } from 'uuid';
+import { getDb } from '../db';
+import { triggerWorkflow } from '../queue/queueWorker';
+
+const router = Router();
+
+// ─── GET all runs ──────────────────────────────────────────────────────────────
+router.get('/', async (req, res) => {
+  try {
+    const db = getDb();
+    const runs = await db.all(`
+      SELECT r.*, w.name as workflow_name, p.id as project_id, p.name as project_name
+      FROM workflow_runs r
+      JOIN workflows w ON r.workflow_id = w.id
+      JOIN projects p ON w.project_id = p.id
+      ORDER BY r.started_at DESC
+      LIMIT 200
+    `);
+    res.json(runs.map(r => ({
+      ...r,
+      trigger_data: r.trigger_data ? JSON.parse(r.trigger_data) : null
+    })));
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ─── GET runs by workflow ID ───────────────────────────────────────────────────
+router.get('/workflow/:workflowId', async (req, res) => {
+  try {
+    const db = getDb();
+    const runs = await db.all(
+      `SELECT r.*, w.name as workflow_name 
+       FROM workflow_runs r
+       JOIN workflows w ON r.workflow_id = w.id
+       WHERE r.workflow_id = ? 
+       ORDER BY r.started_at DESC`,
+      [req.params.workflowId]
+    );
+    res.json(runs.map(r => ({
+      ...r,
+      trigger_data: r.trigger_data ? JSON.parse(r.trigger_data) : null
+    })));
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ─── GET audit log of deleted runs ────────────────────────────────────────────
+router.get('/audit', async (req, res) => {
+  try {
+    const db = getDb();
+    const audit = await db.all(
+      `SELECT * FROM deleted_runs_audit ORDER BY deleted_at DESC LIMIT 200`
+    );
+    res.json(audit.map(a => ({
+      ...a,
+      trigger_data: a.trigger_data ? JSON.parse(a.trigger_data) : null
+    })));
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ─── DELETE all audit log entries ─────────────────────────────────────────────
+router.delete('/audit', async (req, res) => {
+  try {
+    const db = getDb();
+    await db.run('DELETE FROM deleted_runs_audit');
+    res.json({ message: 'Audit log cleared.' });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ─── GET run metadata ─────────────────────────────────────────────────────────
+router.get('/:runId', async (req, res) => {
+  try {
+    const db = getDb();
+    const run = await db.get(
+      `SELECT r.*, w.name as workflow_name, w.nodes, w.edges
+       FROM workflow_runs r
+       JOIN workflows w ON r.workflow_id = w.id
+       WHERE r.id = ?`,
+      [req.params.runId]
+    );
+    if (!run) return res.status(404).json({ error: 'Run not found' });
+    res.json({
+      ...run,
+      trigger_data: run.trigger_data ? JSON.parse(run.trigger_data) : null,
+      nodes: JSON.parse(run.nodes),
+      edges: JSON.parse(run.edges)
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ─── GET detailed node executions for a run ───────────────────────────────────
+router.get('/:runId/details', async (req, res) => {
+  try {
+    const db = getDb();
+    const executions = await db.all(
+      'SELECT * FROM node_executions WHERE run_id = ? ORDER BY started_at ASC',
+      [req.params.runId]
+    );
+    res.json(executions.map(e => ({
+      ...e,
+      input_data: e.input_data ? JSON.parse(e.input_data) : null,
+      output_data: e.output_data ? JSON.parse(e.output_data) : null
+    })));
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ─── DELETE a run → snapshot to audit table first ─────────────────────────────
+router.delete('/:runId', async (req, res) => {
+  try {
+    const db = getDb();
+
+    // Fetch full run details (with workflow + project names for audit)
+    const run = await db.get(
+      `SELECT r.*, w.name as workflow_name, p.name as project_name
+       FROM workflow_runs r
+       JOIN workflows w ON r.workflow_id = w.id
+       JOIN projects p ON w.project_id = p.id
+       WHERE r.id = ?`,
+      [req.params.runId]
+    );
+    if (!run) return res.status(404).json({ error: 'Run not found' });
+
+    // Count step executions for summary
+    const stepCountRow = await db.get(
+      'SELECT COUNT(*) as cnt FROM node_executions WHERE run_id = ?',
+      [req.params.runId]
+    );
+
+    // Insert audit snapshot BEFORE deleting
+    const auditId = uuidv4();
+    const reason = req.body?.reason || 'User deleted from UI';
+    await db.run(
+      `INSERT INTO deleted_runs_audit
+         (id, original_run_id, workflow_id, workflow_name, project_name,
+          original_status, trigger_data, step_count,
+          original_started_at, original_completed_at, deleted_reason)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        auditId,
+        run.id,
+        run.workflow_id,
+        run.workflow_name,
+        run.project_name,
+        run.status,
+        run.trigger_data,           // already raw JSON string from DB
+        stepCountRow?.cnt || 0,
+        run.started_at,
+        run.completed_at,
+        reason
+      ]
+    );
+
+    // Cascade-delete: node_executions first, then the run itself
+    await db.run('DELETE FROM node_executions WHERE run_id = ?', [req.params.runId]);
+    await db.run('DELETE FROM workflow_runs WHERE id = ?', [req.params.runId]);
+
+    res.json({
+      message: 'Run deleted and archived to audit log.',
+      deletedRunId: req.params.runId,
+      auditId
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ─── RE-RUN a past execution using the LATEST workflow definition ──────────────
+// The original trigger payload is replayed; any overrides can be sent in body
+router.post('/:runId/rerun', async (req, res) => {
+  try {
+    const db = getDb();
+    const run = await db.get('SELECT * FROM workflow_runs WHERE id = ?', [req.params.runId]);
+    if (!run) return res.status(404).json({ error: 'Original run not found' });
+
+    // Check if the existing workflow is active, otherwise prevent rerun
+    const workflow = await db.get('SELECT * FROM workflows WHERE id = ?', [run.workflow_id]);
+    if (!workflow) {
+      return res.status(404).json({ error: 'Workflow associated with this run not found' });
+    }
+
+    if (workflow.active !== 1) {
+      return res.status(400).json({ error: 'Cannot re-run workflow because it is currently inactive. Please activate it first.' });
+    }
+
+    // Replay original trigger payload merged with overrides
+    const originalPayload = run.trigger_data ? JSON.parse(run.trigger_data) : {};
+    const mergedPayload = {
+      ...originalPayload,
+      ...(req.body || {}),
+      _rerunOf: run.id,
+      _rerunAt: new Date().toISOString()
+    };
+
+    const nextRunVersion = (run.run_version || 1) + 1;
+    let correlationId = run.correlation_id;
+    if (!correlationId) {
+      correlationId = run.id;
+      await db.run('UPDATE workflow_runs SET correlation_id = ? WHERE id = ?', [correlationId, run.id]);
+    }
+
+    const newRunId = await triggerWorkflow(run.workflow_id, mergedPayload, {
+      workflowVersion: workflow.version,
+      runVersion: nextRunVersion,
+      correlationId: correlationId
+    });
+
+    res.status(201).json({
+      message: 'Re-run started with the current active workflow definition.',
+      newRunId,
+      rerunOf: run.id,
+      workflowId: run.workflow_id
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// bulk delete runs
+router.post('/bulk-delete', async (req, res) => {
+  try {
+    const { runIds } = req.body;
+    if (!Array.isArray(runIds) || runIds.length === 0) {
+      return res.status(400).json({ error: 'Run IDs must be a non-empty array' });
+    }
+
+    const db = getDb();
+    const reason = req.body?.reason || 'Bulk deleted from UI';
+
+    for (const runId of runIds) {
+      const run = await db.get(
+        `SELECT r.*, w.name as workflow_name, p.name as project_name
+         FROM workflow_runs r
+         JOIN workflows w ON r.workflow_id = w.id
+         JOIN projects p ON w.project_id = p.id
+         WHERE r.id = ?`,
+        [runId]
+      );
+      if (!run) continue;
+
+      const stepCountRow = await db.get(
+        'SELECT COUNT(*) as cnt FROM node_executions WHERE run_id = ?',
+        [runId]
+      );
+
+      // Audit snapshot
+      await db.run(
+        `INSERT INTO deleted_runs_audit
+           (id, original_run_id, workflow_id, workflow_name, project_name,
+            original_status, trigger_data, step_count,
+            original_started_at, original_completed_at, deleted_reason)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          uuidv4(),
+          run.id,
+          run.workflow_id,
+          run.workflow_name,
+          run.project_name,
+          run.status,
+          run.trigger_data,
+          stepCountRow?.cnt || 0,
+          run.started_at,
+          run.completed_at,
+          reason
+        ]
+      );
+
+      await db.run('DELETE FROM node_executions WHERE run_id = ?', [runId]);
+      await db.run('DELETE FROM workflow_runs WHERE id = ?', [runId]);
+    }
+
+    res.json({ message: `Successfully deleted ${runIds.length} runs.` });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// bulk archive runs
+router.post('/bulk-archive', async (req, res) => {
+  try {
+    const { runIds } = req.body;
+    if (!Array.isArray(runIds) || runIds.length === 0) {
+      return res.status(400).json({ error: 'Run IDs must be a non-empty array' });
+    }
+
+    const db = getDb();
+    for (const runId of runIds) {
+      await db.run("UPDATE workflow_runs SET status = 'archived' WHERE id = ?", [runId]);
+    }
+
+    res.json({ message: `Successfully archived ${runIds.length} runs.` });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+export default router;

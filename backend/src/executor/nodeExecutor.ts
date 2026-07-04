@@ -1,0 +1,576 @@
+import axios from 'axios';
+import { interpolateObject } from './interpolator';
+
+export interface NodeExecutionResult {
+  status: 'completed' | 'failed';
+  output: any;
+  logs: string[];
+  errorMessage?: string;
+}
+
+export async function executeNode(
+  node: { id: string; type: string; data: any; name?: string },
+  context: any
+): Promise<NodeExecutionResult> {
+  const nodeType = node.data?.type || node.type;
+  const logs: string[] = [];
+  logs.push(`Starting execution of node [${node.name || node.id}] of type [${nodeType}]`);
+
+  try {
+    const config = interpolateObject(node.data?.config || {}, context);
+    logs.push(`Interpolated configuration successfully.`);
+
+    switch (nodeType) {
+      case 'api':
+      case 'auth': {
+        const { url, method, headers, body, authType, username, password, token } = config;
+        
+        if (!url) {
+          throw new Error('URL is required for API nodes');
+        }
+
+        const requestHeaders: any = {};
+        if (headers) {
+          if (typeof headers === 'string') {
+            try {
+              Object.assign(requestHeaders, JSON.parse(headers));
+            } catch {
+              throw new Error('Headers must be a valid JSON string');
+            }
+          } else if (typeof headers === 'object') {
+            Object.assign(requestHeaders, headers);
+          }
+        }
+
+        // Apply Authentication configurations
+        const authSourceNodeId = config.authSourceNodeId;
+        if (authSourceNodeId) {
+          logs.push(`Configured to automatically inherit bearer token from auth step [${authSourceNodeId}]`);
+          const authStep = context.nodes[authSourceNodeId];
+          if (authStep && authStep.status === 'completed') {
+            const tokenVal = findTokenInPayload(authStep.output);
+            if (tokenVal) {
+              requestHeaders['Authorization'] = `Bearer ${tokenVal}`;
+              logs.push(`Successfully extracted bearer token from step [${authSourceNodeId}]. Added Authorization header.`);
+            } else {
+              logs.push(`Warning: Auth source step [${authSourceNodeId}] completed but no token was found in its output payload.`);
+            }
+          } else {
+            logs.push(`Warning: Auth source step [${authSourceNodeId}] was not completed. Cannot inherit token.`);
+          }
+        } else if (authType === 'bearer' && token) {
+          requestHeaders['Authorization'] = `Bearer ${token}`;
+        } else if (authType === 'basic' && username) {
+          const credentials = Buffer.from(`${username}:${password || ''}`).toString('base64');
+          requestHeaders['Authorization'] = `Basic ${credentials}`;
+        }
+
+        let requestBody = body;
+        if (body && typeof body === 'string') {
+          try {
+            requestBody = JSON.parse(body);
+          } catch {
+            // Keep as string if it's not valid JSON
+          }
+        }
+
+        logs.push(`Sending HTTP ${method || 'GET'} request to: ${url}`);
+        const response = await axios({
+          url,
+          method: method || 'GET',
+          headers: requestHeaders,
+          data: requestBody,
+          timeout: 10000, // 10 seconds timeout
+          validateStatus: () => true // Allow handling non-200 statuses downstream
+        });
+
+        logs.push(`Received response with status: ${response.status}`);
+        return {
+          status: 'completed',
+          output: {
+            status: response.status,
+            headers: response.headers,
+            data: response.data
+          },
+          logs
+        };
+      }
+
+      case 'db_sp': {
+        const { dbType, connectionString, query, isStoredProcedure, params } = config;
+        
+        if (!dbType || !connectionString || !query) {
+          throw new Error('dbType, connectionString, and query are required for Database nodes');
+        }
+
+        logs.push(`Connecting to ${dbType} database...`);
+
+        if (dbType === 'postgres') {
+          const { Client } = require('pg');
+          const client = new Client({ connectionString });
+          await client.connect();
+          logs.push(`Connected to Postgres. Executing query: ${query}`);
+          
+          let sqlParams: any[] = [];
+          if (params) {
+            sqlParams = Array.isArray(params) ? params : [params];
+          }
+
+          const res = await client.query(query, sqlParams);
+          await client.end();
+          logs.push(`Query completed. Rows fetched: ${res.rowCount}`);
+          return {
+            status: 'completed',
+            output: {
+              rows: res.rows,
+              rowCount: res.rowCount
+            },
+            logs
+          };
+        } 
+        
+        else if (dbType === 'mysql') {
+          const mysql = require('mysql2/promise');
+          const connection = await mysql.createConnection(connectionString);
+          logs.push(`Connected to MySQL. Executing query: ${query}`);
+
+          let sqlParams: any[] = [];
+          if (params) {
+            sqlParams = Array.isArray(params) ? params : [params];
+          }
+
+          const [rows, fields] = await connection.execute(query, sqlParams);
+          await connection.end();
+          
+          let rowCount = 0;
+          if (Array.isArray(rows)) rowCount = rows.length;
+          else if (rows && (rows as any).affectedRows !== undefined) rowCount = (rows as any).affectedRows;
+
+          logs.push(`Query completed. Rows affected/fetched: ${rowCount}`);
+          return {
+            status: 'completed',
+            output: {
+              rows,
+              rowCount
+            },
+            logs
+          };
+        } 
+        
+        else if (dbType === 'mssql') {
+          const sql = require('mssql');
+          await sql.connect(connectionString);
+          logs.push(`Connected to SQL Server. Executing ${isStoredProcedure ? 'Stored Procedure' : 'Query'}: ${query}`);
+
+          const request = new sql.Request();
+          
+          // Add parameters if specified
+          if (params && typeof params === 'object') {
+            for (const key of Object.keys(params)) {
+              request.input(key, params[key]);
+            }
+          }
+
+          let result;
+          if (isStoredProcedure) {
+            result = await request.execute(query);
+          } else {
+            result = await request.query(query);
+          }
+
+          await sql.close();
+          logs.push(`SQL Server execution completed. Rows affected: ${result.rowsAffected[0] || 0}`);
+          return {
+            status: 'completed',
+            output: {
+              rows: result.recordset,
+              rowCount: result.recordset ? result.recordset.length : 0,
+              outputs: result.output
+            },
+            logs
+          };
+        } 
+        
+        else if (dbType === 'sqlite') {
+          const sqlite3 = require('sqlite3');
+          const { open } = require('sqlite');
+          const db = await open({
+            filename: connectionString,
+            driver: sqlite3.Database
+          });
+          await db.run('PRAGMA busy_timeout = 10000;');
+          logs.push(`Connected to SQLite file: ${connectionString}. Executing query: ${query}`);
+
+          let sqlParams: any[] = [];
+          if (params) {
+            sqlParams = Array.isArray(params) ? params : [params];
+          }
+
+          // SQLite distinction between run (INSERT/UPDATE) and all (SELECT)
+          let rows;
+          let rowCount = 0;
+          if (query.trim().toLowerCase().startsWith('select')) {
+            rows = await db.all(query, sqlParams);
+            rowCount = rows.length;
+          } else {
+            const res = await db.run(query, sqlParams);
+            rows = { lastID: res.lastID, changes: res.changes };
+            rowCount = res.changes || 0;
+          }
+
+          await db.close();
+          logs.push(`SQLite execution completed. Rows affected/fetched: ${rowCount}`);
+          return {
+            status: 'completed',
+            output: {
+              rows,
+              rowCount
+            },
+            logs
+          };
+        } 
+        
+        else {
+          throw new Error(`Unsupported database type: ${dbType}`);
+        }
+      }
+
+      case 'condition': {
+        const { expression } = config;
+        if (!expression) {
+          throw new Error('Expression is required for condition nodes');
+        }
+
+        logs.push(`Evaluating condition expression: ${expression}`);
+        
+        // Execute JS condition in a function wrapper with context variables available
+        const evalFunc = new Function('context', `
+          try {
+            with (context) {
+              return !!(${expression});
+            }
+          } catch (e) {
+            throw new Error("Condition evaluation failed: " + e.message);
+          }
+        `);
+
+        const evalFuncContext = {
+          ...context,
+          item: context.loopItem,
+          index: context.index !== undefined ? context.index : context.loopIndex,
+          trigger: context.triggerPayload
+        };
+
+        const result = evalFunc(evalFuncContext);
+        logs.push(`Condition evaluated to: ${result}`);
+        
+        return {
+          status: 'completed',
+          output: {
+            result
+          },
+          logs
+        };
+      }
+
+      case 'loop': {
+        const { arrayExpression } = config;
+        if (!arrayExpression) {
+          throw new Error('arrayExpression is required for loop nodes');
+        }
+
+        logs.push(`Evaluating array expression for Loop: ${arrayExpression}`);
+
+        // We check the loop status in the context.
+        // We will pass loop metadata in context._loops[node.id]
+        const loopState = context._loops?.[node.id] || { index: 0, array: null, outputs: [], loopNodeId: node.id };
+
+        if (loopState.array === null) {
+          // First time executing the loop node
+          // Let's resolve the array expression
+          const evalFunc = new Function('context', `
+            try {
+              with (context) {
+                return ${arrayExpression};
+              }
+            } catch (e) {
+              throw new Error("Failed to evaluate array expression: " + e.message);
+            }
+          `);
+
+          const evaluated = evalFunc(context);
+          if (!Array.isArray(evaluated)) {
+            throw new Error(`Expression [${arrayExpression}] did not resolve to an array. Resolved value: ${JSON.stringify(evaluated)}`);
+          }
+
+          loopState.array = evaluated;
+          loopState.index = 0;
+          loopState.outputs = [];
+          loopState.loopNodeId = node.id;
+          logs.push(`Loop initialized with array of size: ${evaluated.length}`);
+        } else {
+          // Subsequent iterations
+          // Increment index
+          loopState.index += 1;
+          logs.push(`Loop iteration progressed. Index: ${loopState.index}/${loopState.array.length}`);
+        }
+
+        const isFinished = loopState.index >= loopState.array.length;
+        if (!isFinished) {
+          const currentItem = loopState.array[loopState.index];
+          logs.push(`Loop item at index ${loopState.index} is active.`);
+          return {
+            status: 'completed',
+            output: {
+              active: true,
+              item: currentItem,
+              index: loopState.index,
+              total: loopState.array.length,
+              _loopState: loopState
+            },
+            logs
+          };
+        } else {
+          logs.push(`Loop completed all ${loopState.array.length} iterations.`);
+          return {
+            status: 'completed',
+            output: {
+              active: false,
+              results: loopState.outputs,
+              _loopState: loopState
+            },
+            logs
+          };
+        }
+      }
+
+      case 'script': {
+        const { code, language } = config;
+        const codeBody = code || '';
+        const lang = language || 'javascript';
+
+        // Context contains: nodes, trigger, item, index
+        const evalFuncContext = {
+          ...context,
+          item: context.loopItem,
+          index: context.index !== undefined ? context.index : context.loopIndex,
+          trigger: context.triggerPayload
+        };
+
+        if (lang === 'csharp') {
+          logs.push(`Executing custom C# script...`);
+          const fs = require('fs');
+          const path = require('path');
+          const { execSync } = require('child_process');
+          const crypto = require('crypto');
+
+          // Generate hash of C# code to determine compilation cache
+          const hash = crypto.createHash('md5').update(codeBody).digest('hex');
+          const cacheDir = path.join(process.cwd(), 'data', 'csharp_cache', hash);
+          const dllPath = path.join(cacheDir, 'build', 'temp_csharp.dll');
+
+          if (!fs.existsSync(dllPath)) {
+            logs.push(`No compiled cache found for this C# script. Compiling project...`);
+            fs.mkdirSync(cacheDir, { recursive: true });
+
+            // Write project file
+            fs.writeFileSync(path.join(cacheDir, 'temp_csharp.csproj'), `
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+</Project>
+            `);
+
+            // Write Program.cs
+            const programContent = `
+using System;
+using System.IO;
+using System.Collections.Generic;
+
+class Program {
+    static void Main(string[] args) {
+        try {
+            ${codeBody || 'Console.WriteLine("Done");'}
+        } catch (Exception ex) {
+            Console.Error.WriteLine("Error: " + ex.Message);
+            Environment.Exit(1);
+        }
+    }
+}
+            `;
+            fs.writeFileSync(path.join(cacheDir, 'Program.cs'), programContent);
+
+            // Compile the project
+            try {
+              execSync('dotnet build -c Release -o ./build', { cwd: cacheDir, env: process.env });
+              logs.push(`C# script compiled and cached successfully.`);
+            } catch (buildErr: any) {
+              // Cleanup failed compile dir
+              try { fs.rmSync(cacheDir, { recursive: true, force: true }); } catch {}
+              throw new Error(`C# compilation failed: ${buildErr.stderr?.toString() || buildErr.message}`);
+            }
+          } else {
+            logs.push(`Using cached C# executable DLL.`);
+          }
+
+          // Write variables.json and context.json for C# to read
+          fs.writeFileSync(path.join(cacheDir, 'variables.json'), JSON.stringify(context.variables || {}));
+          fs.writeFileSync(path.join(cacheDir, 'context.json'), JSON.stringify(evalFuncContext || {}));
+
+          // Remove any old variables_out.json to avoid stale reads
+          const variablesOutPath = path.join(cacheDir, 'variables_out.json');
+          if (fs.existsSync(variablesOutPath)) {
+            try { fs.unlinkSync(variablesOutPath); } catch {}
+          }
+
+          try {
+            const outputBuffer = execSync(`dotnet "${dllPath}"`, { 
+              cwd: cacheDir, 
+              env: process.env, 
+              timeout: 15000 
+            });
+            const stdout = outputBuffer.toString();
+            logs.push('C# execution completed.');
+
+            // Read variables_out.json if written by C# script to update variables
+            if (fs.existsSync(variablesOutPath)) {
+              try {
+                const varOutContent = fs.readFileSync(variablesOutPath, 'utf-8');
+                context.variables = JSON.parse(varOutContent);
+                logs.push('Synchronized updated C# variables back to execution context.');
+                fs.unlinkSync(variablesOutPath);
+              } catch (varErr: any) {
+                logs.push(`Warning: Failed to parse updated C# variables: ${varErr.message}`);
+              }
+            }
+            
+            let parsedOutput = stdout.trim();
+            try {
+              parsedOutput = JSON.parse(stdout);
+            } catch (e) {
+              // ignore
+            }
+
+            return {
+              status: 'completed',
+              output: parsedOutput,
+              logs
+            };
+          } catch (cmdErr: any) {
+            throw new Error(`C# execution failed. Ensure dotnet SDK is installed. Details: ${cmdErr.stderr?.toString() || cmdErr.message}`);
+          }
+        } else {
+          logs.push(`Executing custom JavaScript script...`);
+          const evalFunc = new Function('context', `
+            try {
+              with (context) {
+                const runCode = () => {
+                  ${codeBody || 'return null;'}
+                };
+                return runCode();
+              }
+            } catch (e) {
+              throw new Error("Script execution failed: " + e.message);
+            }
+          `);
+
+          const result = evalFunc(evalFuncContext);
+          logs.push(`JavaScript execution completed successfully.`);
+          return {
+            status: 'completed',
+            output: result,
+            logs
+          };
+        }
+      }
+
+      case 'wait': {
+        const { expression, minWaitSeconds, maxWaitSeconds } = config;
+        
+        // Default bounds
+        const minVal = minWaitSeconds !== undefined ? Number(minWaitSeconds) : 1;
+        const maxVal = maxWaitSeconds !== undefined ? Number(maxWaitSeconds) : 300;
+
+        logs.push(`Evaluating wait duration expression: ${expression}`);
+
+        let waitTime = 10; // default fallback
+        if (expression !== undefined && expression !== null) {
+          const parsed = parseFloat(expression);
+          if (!isNaN(parsed)) {
+            waitTime = parsed;
+          } else {
+            const trimmed = String(expression).trim();
+            const parsedTrimmed = parseFloat(trimmed);
+            if (!isNaN(parsedTrimmed)) {
+              waitTime = parsedTrimmed;
+            } else {
+              logs.push(`Warning: Wait expression "${expression}" could not be parsed to a number. Defaulting to 10 seconds.`);
+            }
+          }
+        }
+
+        // Apply boundaries
+        if (waitTime < minVal) {
+          logs.push(`Wait time ${waitTime}s is below minimum bound. Adjusting to ${minVal}s.`);
+          waitTime = minVal;
+        }
+        if (waitTime > maxVal) {
+          logs.push(`Wait time ${waitTime}s is above maximum bound. Adjusting to ${maxVal}s.`);
+          waitTime = maxVal;
+        }
+
+        logs.push(`Waiting for ${waitTime} seconds...`);
+        await new Promise((resolve) => setTimeout(resolve, waitTime * 1000));
+        logs.push(`Wait delay finished.`);
+
+        return {
+          status: 'completed',
+          output: {
+            waitTimeSeconds: waitTime
+          },
+          logs
+        };
+      }
+
+      default:
+        throw new Error(`Unknown node type: ${node.type}`);
+    }
+  } catch (error: any) {
+    logs.push(`Execution failed: ${error.message}`);
+    return {
+      status: 'failed',
+      output: null,
+      logs,
+      errorMessage: error.message
+    };
+  }
+}
+
+/**
+ * Recursively inspects a JSON object looking for access tokens or JWT values
+ */
+function findTokenInPayload(obj: any): string | null {
+  if (!obj || typeof obj !== 'object') return null;
+
+  // Direct check common keys
+  const commonKeys = ['token', 'accessToken', 'access_token', 'jwtToken', 'jwt_token', 'idToken', 'id_token'];
+  for (const key of commonKeys) {
+    if (obj[key] && typeof obj[key] === 'string') {
+      return obj[key];
+    }
+  }
+
+  // Recursively search nested objects
+  for (const key of Object.keys(obj)) {
+    if (typeof obj[key] === 'object') {
+      const nested = findTokenInPayload(obj[key]);
+      if (nested) return nested;
+    }
+  }
+
+  return null;
+}

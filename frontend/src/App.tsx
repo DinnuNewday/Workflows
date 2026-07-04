@@ -1,0 +1,3186 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { 
+  ReactFlow, 
+  MiniMap, 
+  Controls, 
+  Background, 
+  useNodesState, 
+  useEdgesState, 
+  addEdge,
+  MarkerType
+} from '@xyflow/react';
+import axios from 'axios';
+import { 
+  Folder, Plus, Trash2, ArrowLeft, Send, Database, GitBranch, RefreshCw, 
+  Key, Settings, Play, History, Activity, AlertCircle, CheckCircle, Copy, Terminal, Save, Undo, Redo, Clock,
+  Sun, Moon, ChevronLeft, ChevronRight, RotateCcw, ShieldAlert, Lock, Unlock
+} from 'lucide-react';
+import { CustomNode } from './components/CustomNode';
+import { NodeConfigurator } from './components/NodeConfigurator';
+
+// Register custom node in React Flow
+const nodeTypes = {
+  customNode: CustomNode
+};
+
+type Page = 'projects' | 'workflows' | 'editor' | 'runs' | 'inspector';
+
+export default function App() {
+  // Navigation State
+  const [page, setPage] = useState<Page>('projects');
+  const [activeProject, setActiveProject] = useState<any>(null);
+  const [activeWorkflow, setActiveWorkflow] = useState<any>(null);
+  const [activeRunId, setActiveRunId] = useState<string | null>(null);
+
+  // App Data States
+  const [projects, setProjects] = useState<any[]>([]);
+  const [workflows, setWorkflows] = useState<any[]>([]);
+  const [runs, setRuns] = useState<any[]>([]);
+  const [nodeExecutions, setNodeExecutions] = useState<any[]>([]);
+  const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [showAuditLog, setShowAuditLog] = useState(false);
+
+  // Toast Stack State
+  const [toasts, setToasts] = useState<{ id: string; message: string; type: 'success' | 'error' | 'info' }[]>([]);
+
+  // Custom Confirm Modal State
+  const [confirmDialog, setConfirmDialog] = useState<{ 
+    isOpen: boolean; 
+    title: string; 
+    message: string; 
+    onConfirm: () => void; 
+    confirmText?: string;
+    cancelText?: string;
+  } | null>(null);
+
+  const showToast = useCallback((message: string, type: 'success' | 'error' | 'info' = 'success') => {
+    const id = Math.random().toString();
+    setToasts((prev) => [...prev, { id, message, type }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4000);
+  }, []);
+
+  const triggerConfirm = useCallback((title: string, message: string, onConfirm: () => void, confirmText = 'Confirm', cancelText = 'Cancel') => {
+    setConfirmDialog({
+      isOpen: true,
+      title,
+      message,
+      onConfirm,
+      confirmText,
+      cancelText
+    });
+  }, []);
+
+  // Modals / Creators
+  const [showProjectModal, setShowProjectModal] = useState(false);
+  const [newProject, setNewProject] = useState({ name: '', description: '' }); // Schema fields removed from Project level
+
+  const [showWorkflowModal, setShowWorkflowModal] = useState(false);
+  const [newWorkflow, setNewWorkflow] = useState({
+    name: '',
+    description: '',
+    trigger_type: 'manual',
+    trigger_config: {
+      folderPath: '',
+      pattern: '*.*',
+      dbType: 'sqlite',
+      connectionString: '',
+      query: '',
+      markAsProcessedQuery: '',
+      primaryKey: '',
+      intervalMs: 5000,
+      
+      // Timer configurations
+      type: 'interval', // interval or schedule
+      intervalMins: 5,
+      repeated: 'daily', // daily, weekly, monthly
+      time: '12:00',
+      dayOfWeek: 0,
+      dayOfMonth: 1,
+      layoutDirection: 'horizontal'
+    },
+    input_schema: '',
+    result_schema: '',
+    alias: '',
+    auth_token: ''
+  });
+
+  // Canvas React Flow States
+  const [nodes, setNodes, onNodesChangeHook] = useNodesState<any>([]);
+  const [edges, setEdges, onEdgesChangeHook] = useEdgesState<any>([]);
+  const [selectedNode, setSelectedNode] = useState<any>(null);
+
+  // New states for canvas updates and warning modal
+  const [isDirty, setIsDirty] = useState(false);
+  const [showRunWarningModal, setShowRunWarningModal] = useState(false);
+  const [showSaveVersionModal, setShowSaveVersionModal] = useState(false);
+  const [postSaveAction, setPostSaveAction] = useState<(() => void) | null>(null);
+
+  // States for workspace updates
+  const [showWorkflowConfigModal, setShowWorkflowConfigModal] = useState<any>(null);
+  const [editingConfigWf, setEditingConfigWf] = useState<any>(null);
+  const [runSearch, setRunSearch] = useState('');
+  const [runSort, setRunSort] = useState('date-desc');
+  const [workflowSearch, setWorkflowSearch] = useState('');
+  const [workflowSort, setWorkflowSort] = useState('date-desc');
+  const [isLocked, setIsLocked] = useState(false);
+  const [selectedRunIds, setSelectedRunIds] = useState<string[]>([]);
+  const [reactFlowInstance, setReactFlowInstance] = useState<any>(null);
+
+  // Read-only / Run Inspector States
+  const [inspectorRun, setInspectorRun] = useState<any>(null);
+  const [selectedInspectorNode, setSelectedInspectorNode] = useState<any>(null);
+  const [inspectorViewMode, setInspectorViewMode] = useState<'canvas' | 'table'>('canvas');
+  const [expandedExecId, setExpandedExecId] = useState<string | null>(null);
+
+  // Undo / Redo History States
+  const [pastStates, setPastStates] = useState<{ nodes: any[]; edges: any[] }[]>([]);
+  const [futureStates, setFutureStates] = useState<{ nodes: any[]; edges: any[] }[]>([]);
+
+  const onNodesChange = useCallback((changes: any) => {
+    let dimensionsChanged = false;
+    changes.forEach((c: any) => {
+      if (c.type === 'dimensions' && c.dimensions) {
+        dimensionsChanged = true;
+      }
+    });
+
+    onNodesChangeHook(changes);
+
+    if (dimensionsChanged) {
+      setNodes((nds) =>
+        nds.map((node) => {
+          const change = changes.find((ch: any) => ch.id === node.id && ch.type === 'dimensions');
+          if (change && change.dimensions) {
+            return {
+              ...node,
+              style: {
+                ...node.style,
+                width: change.dimensions.width,
+                height: change.dimensions.height
+              }
+            };
+          }
+          return node;
+        })
+      );
+    }
+
+    const hasRealChanges = changes.some((c: any) => c.type === 'position' || c.type === 'remove' || c.type === 'dimensions');
+    if (hasRealChanges) {
+      setIsDirty(true);
+    }
+  }, [onNodesChangeHook, setNodes]);
+
+  const onEdgesChange = useCallback((changes: any) => {
+    onEdgesChangeHook(changes);
+    const hasRealChanges = changes.some((c: any) => c.type === 'remove');
+    if (hasRealChanges) {
+      setIsDirty(true);
+    }
+  }, [onEdgesChangeHook]);
+
+  const takeHistorySnapshot = useCallback((currentNodes: any[], currentEdges: any[]) => {
+    setPastStates((prev) => {
+      const next = [...prev, { nodes: JSON.parse(JSON.stringify(currentNodes)), edges: JSON.parse(JSON.stringify(currentEdges)) }];
+      if (next.length > 30) {
+        return next.slice(next.length - 30);
+      }
+      return next;
+    });
+    setFutureStates([]);
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    if (pastStates.length === 0) return;
+    const previous = pastStates[pastStates.length - 1];
+    const newPast = pastStates.slice(0, pastStates.length - 1);
+    
+    setFutureStates((prev) => [{ nodes: JSON.parse(JSON.stringify(nodes)), edges: JSON.parse(JSON.stringify(edges)) }, ...prev]);
+    setNodes(previous.nodes);
+    setEdges(previous.edges);
+    setPastStates(newPast);
+    showToast('Undo action successful', 'info');
+  }, [pastStates, nodes, edges, setNodes, setEdges, showToast]);
+
+  const handleRedo = useCallback(() => {
+    if (futureStates.length === 0) return;
+    const next = futureStates[0];
+    const newFuture = futureStates.slice(1);
+
+    setPastStates((prev) => [...prev, { nodes: JSON.parse(JSON.stringify(nodes)), edges: JSON.parse(JSON.stringify(edges)) }]);
+    setNodes(next.nodes);
+    setEdges(next.edges);
+    setFutureStates(newFuture);
+    showToast('Redo action successful', 'info');
+  }, [futureStates, nodes, edges, setNodes, setEdges, showToast]);
+
+  // Sidebar collapse & Light theme states
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
+  const [isLightTheme, setIsLightTheme] = useState<boolean>(false);
+
+  // Bind Keyboard Undo / Redo Shortcuts
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (page !== 'editor') return;
+
+      // Ctrl + Z (Undo)
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        handleUndo();
+      }
+      // Ctrl + Y (Redo)
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        handleRedo();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [page, handleUndo, handleRedo]);
+
+  // Load Projects on Start
+  useEffect(() => {
+    fetchProjects();
+  }, []);
+
+  // Fetch functions
+  const fetchProjects = async () => {
+    try {
+      const res = await axios.get('/api/projects');
+      setProjects(res.data);
+    } catch (err) {
+      console.error('Error fetching projects:', err);
+    }
+  };
+
+  const fetchWorkflows = async (projectId: string) => {
+    try {
+      const res = await axios.get(`/api/workflows/project/${projectId}`);
+      setWorkflows(res.data);
+    } catch (err) {
+      console.error('Error fetching workflows:', err);
+    }
+  };
+
+  const fetchRuns = async (wId?: string) => {
+    try {
+      const url = wId ? `/api/runs/workflow/${wId}` : '/api/runs';
+      const res = await axios.get(url);
+      setRuns(res.data);
+    } catch (err) {
+      console.error('Error fetching runs:', err);
+    }
+  };
+
+  const fetchRunDetails = async (runId: string) => {
+    try {
+      const resRun = await axios.get(`/api/runs/${runId}`);
+      setInspectorRun(resRun.data);
+      
+      const resExec = await axios.get(`/api/runs/${runId}/details`);
+      setNodeExecutions(resExec.data);
+
+      // Reconstruct React Flow Node/Edges with colors mapped to execution statuses
+      const flowNodes = resRun.data.nodes.map((node: any) => {
+        // Find execution logs for this node
+        const nodeExec = resExec.data.find((e: any) => e.node_id === node.id);
+        return {
+          ...node,
+          data: {
+            ...node.data,
+            execState: nodeExec ? nodeExec.status : 'skipped'
+          }
+        };
+      });
+
+      setNodes(flowNodes);
+      setEdges(resRun.data.edges);
+    } catch (err) {
+      console.error('Error fetching run details:', err);
+    }
+  };
+
+  // Navigations
+  const handleSelectProject = (project: any) => {
+    setActiveProject(project);
+    fetchWorkflows(project.id);
+    setPage('workflows');
+  };
+
+  const handleSelectWorkflow = async (workflow: any) => {
+    try {
+      const response = await axios.get(`/api/workflows/${workflow.id}`);
+      const freshWorkflow = response.data;
+      
+      setActiveWorkflow(freshWorkflow);
+      
+      // Clean any execState from the loaded workflow nodes to ensure they render blank/clean
+      const cleanNodes = (freshWorkflow.nodes || []).map((node: any) => ({
+        ...node,
+        data: {
+          ...node.data,
+          execState: undefined
+        }
+      }));
+      
+      setNodes(cleanNodes);
+      setEdges(freshWorkflow.edges || []);
+      setSelectedNode(null);
+      setPastStates([]);
+      setFutureStates([]);
+      setPage('editor');
+
+      // Restore lock state
+      const locked = !!freshWorkflow.trigger_config?.isLocked;
+      setIsLocked(locked);
+
+      // Always fitView with constrained zoom — never restore saved viewport
+      setTimeout(() => {
+        if (reactFlowInstance) {
+          reactFlowInstance.fitView({ maxZoom: 1.2 });
+        }
+      }, 80);
+    } catch (err) {
+      console.error('Error fetching latest workflow for editor:', err);
+    }
+  };
+
+  const handleViewWorkflowHistory = (workflow: any) => {
+    setActiveWorkflow(workflow);
+    fetchRuns(workflow.id);
+    setShowAuditLog(false);
+    setPage('runs');
+  };
+
+  const fetchAuditLogs = async () => {
+    try {
+      const res = await axios.get('/api/runs/audit');
+      setAuditLogs(res.data);
+    } catch (err: any) {
+      console.error('Error fetching audit logs:', err);
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedRunIds.length === 0) return;
+    triggerConfirm(
+      'Bulk Delete Runs',
+      `Are you sure you want to delete and audit ${selectedRunIds.length} selected runs?`,
+      async () => {
+        try {
+          await axios.post('/api/runs/bulk-delete', { runIds: selectedRunIds });
+          showToast(`Successfully deleted ${selectedRunIds.length} runs.`, 'success');
+          setSelectedRunIds([]);
+          fetchRuns(activeWorkflow?.id);
+        } catch (err: any) {
+          showToast('Bulk delete failed: ' + err.message, 'error');
+        }
+      }
+    );
+  };
+
+  const handleBulkArchive = async () => {
+    if (selectedRunIds.length === 0) return;
+    triggerConfirm(
+      'Bulk Archive Runs',
+      `Are you sure you want to archive ${selectedRunIds.length} selected runs?`,
+      async () => {
+        try {
+          await axios.post('/api/runs/bulk-archive', { runIds: selectedRunIds });
+          showToast(`Successfully archived ${selectedRunIds.length} runs.`, 'success');
+          setSelectedRunIds([]);
+          fetchRuns(activeWorkflow?.id);
+        } catch (err: any) {
+          showToast('Bulk archive failed: ' + err.message, 'error');
+        }
+      }
+    );
+  };
+
+  const handleDeleteRun = (run: any, e: React.MouseEvent) => {
+    e.stopPropagation();
+    triggerConfirm(
+      'Delete Execution Log',
+      'Delete this run? It will be archived to the Audit Log before removal.',
+      async () => {
+        try {
+          await axios.delete('/api/runs/' + run.id, { data: { reason: 'User deleted from runs history UI' } });
+          showToast('Run deleted and archived to audit log.', 'success');
+          fetchRuns(activeWorkflow?.id);
+        } catch (err: any) {
+          showToast('Failed to delete run: ' + err.message, 'error');
+        }
+      },
+      'Delete & Archive'
+    );
+  };
+
+  const handleRerunRun = async (run: any, e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      showToast('Starting re-run with current workflow definition...', 'info');
+      const res = await axios.post('/api/runs/' + run.id + '/rerun');
+      showToast('Re-run started! New Run ID: ' + res.data.newRunId.slice(0, 8) + '...', 'success');
+      setTimeout(() => handleViewRunInspector(res.data.newRunId), 900);
+    } catch (err: any) {
+      showToast('Failed to re-run: ' + err.message, 'error');
+    }
+  };
+
+  const handleViewRunInspector = (runId: string) => {
+    setActiveRunId(runId);
+    setNodes([]);
+    setEdges([]);
+    setSelectedInspectorNode(null);
+    setInspectorViewMode('canvas');
+    setExpandedExecId(null);
+    fetchRunDetails(runId);
+    setPage('inspector');
+  };
+
+  // CRUD API Calls
+  const [projectSearch, setProjectSearch] = useState('');
+  const [isEditingProject, setIsEditingProject] = useState(false);
+  const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
+
+  const handleCreateProject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newProject.name.trim()) return;
+    try {
+      if (isEditingProject && editingProjectId) {
+        const res = await axios.put(`/api/projects/${editingProjectId}`, newProject);
+        showToast('Project updated successfully!', 'success');
+        if (activeProject && activeProject.id === editingProjectId) {
+          setActiveProject(res.data);
+        }
+      } else {
+        await axios.post('/api/projects', newProject);
+        showToast('Project created successfully!', 'success');
+      }
+      setNewProject({ name: '', description: '' });
+      setIsEditingProject(false);
+      setEditingProjectId(null);
+      setShowProjectModal(false);
+      fetchProjects();
+    } catch (err: any) {
+      console.error('Error saving project:', err);
+      showToast('Failed to save project: ' + err.message, 'error');
+    }
+  };
+
+  const handleToggleActiveProject = async (project: any, e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      const res = await axios.put(`/api/projects/${project.id}/toggle`);
+      showToast(res.data.active === 1 ? 'Project activated!' : 'Project deactivated!', 'success');
+      fetchProjects();
+    } catch (err: any) {
+      console.error('Error toggling project status:', err);
+      showToast('Failed to update project status: ' + err.message, 'error');
+    }
+  };
+
+  const handleEditProjectClick = (project: any, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setNewProject({ 
+      name: project.name, 
+      description: project.description || ''
+    });
+    setEditingProjectId(project.id);
+    setIsEditingProject(true);
+    setShowProjectModal(true);
+  };
+
+  const handleDeleteProject = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    triggerConfirm(
+      'Delete Project',
+      'Are you sure you want to delete this project? All associated workflows will be permanently removed.',
+      async () => {
+        try {
+          await axios.delete(`/api/projects/${id}`);
+          fetchProjects();
+          showToast('Project deleted successfully.', 'success');
+        } catch (err: any) {
+          console.error('Error deleting project:', err);
+          showToast('Failed to delete project: ' + err.message, 'error');
+        }
+      }
+    );
+  };
+
+  const handleSaveWorkflowConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingConfigWf) return;
+    try {
+      await axios.put(`/api/workflows/${editingConfigWf.id}`, {
+        name: editingConfigWf.name,
+        description: editingConfigWf.description,
+        trigger_type: editingConfigWf.trigger_type,
+        trigger_config: editingConfigWf.trigger_config,
+        input_schema: editingConfigWf.input_schema,
+        result_schema: editingConfigWf.result_schema,
+        alias: editingConfigWf.alias,
+        auth_token: editingConfigWf.auth_token
+      });
+      showToast('Workflow configuration updated successfully!', 'success');
+      setShowWorkflowConfigModal(null);
+      setEditingConfigWf(null);
+      if (activeProject) {
+        fetchWorkflows(activeProject.id);
+      }
+    } catch (err: any) {
+      console.error('Error saving workflow config:', err);
+      showToast('Failed to update config: ' + err.message, 'error');
+    }
+  };
+
+  const handleCreateWorkflow = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newWorkflow.name.trim() || !activeProject) return;
+    try {
+      await axios.post('/api/workflows', {
+        project_id: activeProject.id,
+        name: newWorkflow.name,
+        description: newWorkflow.description,
+        trigger_type: newWorkflow.trigger_type,
+        trigger_config: newWorkflow.trigger_config,
+        input_schema: newWorkflow.input_schema,
+        result_schema: newWorkflow.result_schema,
+        alias: newWorkflow.alias,
+        auth_token: newWorkflow.auth_token
+      });
+      setNewWorkflow({
+        name: '',
+        description: '',
+        trigger_type: 'manual',
+        trigger_config: {
+          folderPath: '',
+          pattern: '*.*',
+          dbType: 'sqlite',
+          connectionString: '',
+          query: '',
+          markAsProcessedQuery: '',
+          primaryKey: '',
+          intervalMs: 5000,
+          type: 'interval',
+          intervalMins: 5,
+          repeated: 'daily',
+          time: '12:00',
+          dayOfWeek: 0,
+          dayOfMonth: 1,
+          layoutDirection: 'horizontal'
+        },
+        input_schema: '',
+        result_schema: '',
+        alias: '',
+        auth_token: ''
+      });
+      setShowWorkflowModal(false);
+      fetchWorkflows(activeProject.id);
+      showToast('Workflow created successfully!', 'success');
+    } catch (err: any) {
+      console.error('Error creating workflow:', err);
+      showToast('Failed to create workflow: ' + err.message, 'error');
+    }
+  };
+
+  const handleDeleteWorkflow = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    triggerConfirm(
+      'Delete Workflow',
+      'Are you sure you want to delete this workflow?',
+      async () => {
+        try {
+          await axios.delete(`/api/workflows/${id}`);
+          fetchWorkflows(activeProject.id);
+          showToast('Workflow deleted successfully.', 'success');
+        } catch (err: any) {
+          console.error('Error deleting workflow:', err);
+          showToast('Failed to delete workflow: ' + err.message, 'error');
+        }
+      }
+    );
+  };
+
+  const handleToggleActiveWorkflow = async (workflow: any, e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      await axios.put(`/api/workflows/${workflow.id}/toggle`);
+      fetchWorkflows(activeProject.id);
+    } catch (err) {
+      console.error('Error toggling workflow active state:', err);
+    }
+  };
+
+  const onInitReactFlow = (instance: any) => {
+    setReactFlowInstance(instance);
+    // Always fitView at a consistent zoom — never restore saved viewport
+    setTimeout(() => instance.fitView({ maxZoom: 1.2 }), 100);
+  };
+
+  // Node Canvas operations
+  const onConnect = useCallback((params: any) => {
+    takeHistorySnapshot(nodes, edges);
+    // Add modern colored edge lines with arrows
+    const newEdge = {
+      ...params,
+      animated: true,
+      style: { stroke: 'var(--accent-light)', strokeWidth: 2 },
+      markerEnd: {
+        type: MarkerType.ArrowClosed,
+        color: 'var(--accent-light)'
+      }
+    };
+    setEdges((eds) => addEdge(newEdge, eds));
+    setIsDirty(true);
+  }, [setEdges, nodes, edges, takeHistorySnapshot]);
+
+  const deleteNode = useCallback((nodeId: string) => {
+    triggerConfirm(
+      'Delete Step',
+      'Are you sure you want to delete this step?',
+      () => {
+        takeHistorySnapshot(nodes, edges);
+        setNodes((nds) => nds.filter((n) => n.id !== nodeId));
+        setEdges((eds) => eds.filter((e) => e.source !== nodeId && e.target !== nodeId));
+        setSelectedNode(null);
+        setIsDirty(true);
+        showToast('Step deleted successfully.', 'success');
+      }
+    );
+  }, [setNodes, setEdges, setSelectedNode, triggerConfirm, showToast, nodes, edges, takeHistorySnapshot]);
+
+  const onEdgeClick = useCallback((_: any, edge: any) => {
+    triggerConfirm(
+      'Delete Connection',
+      `Do you want to delete the connection from "${edge.source}" to "${edge.target}"?`,
+      () => {
+        takeHistorySnapshot(nodes, edges);
+        setEdges((eds) => eds.filter((e) => e.id !== edge.id));
+        setIsDirty(true);
+        showToast('Connection deleted successfully.', 'success');
+      }
+    );
+  }, [setEdges, triggerConfirm, showToast, nodes, edges, takeHistorySnapshot]);
+
+  // Adding Custom nodes onto the screen
+  const addNodeToCanvas = (nodeType: string) => {
+    takeHistorySnapshot(nodes, edges);
+    const id = `${nodeType}_${Date.now().toString().slice(-4)}`;
+    
+    // Default configs for node types
+    let config: any = {};
+    if (nodeType === 'api' || nodeType === 'auth') {
+      config = { url: '', method: 'GET', authType: 'none' };
+    } else if (nodeType === 'db_sp') {
+      config = { dbType: 'sqlite', connectionString: '', query: '', isStoredProcedure: false };
+    } else if (nodeType === 'condition') {
+      config = { expression: '' };
+    } else if (nodeType === 'loop') {
+      config = { arrayExpression: '' };
+    } else if (nodeType === 'script') {
+      config = { language: 'javascript', code: '' };
+    } else if (nodeType === 'wait') {
+      config = { expression: '10', minWaitSeconds: '1', maxWaitSeconds: '300' };
+    }
+
+    const nameMap: any = {
+      api: 'API Request',
+      db_sp: 'Stored Procedure / DB',
+      condition: 'Decision Check',
+      loop: 'Loop Iterator',
+      auth: 'Authorize Service',
+      script: 'Custom Script',
+      wait: 'Wait / Delay'
+    };
+
+    const newNode = {
+      id,
+      type: 'customNode',
+      position: { 
+        x: 100 + Math.random() * 200, 
+        y: 100 + Math.random() * 150 
+      },
+      data: { 
+        label: nameMap[nodeType] || 'Step Action',
+        alias: id,
+        type: nodeType, 
+        config,
+        handleDirection: 'vertical'
+      },
+      style: { width: 170, height: 100 }
+    };
+
+    setNodes((nds) => nds.concat(newNode));
+    setIsDirty(true);
+  };
+
+  // Drag and drop actions palette helpers
+  const onDragStart = (event: React.DragEvent, nodeType: string) => {
+    event.dataTransfer.setData('application/reactflow', nodeType);
+    event.dataTransfer.effectAllowed = 'move';
+  };
+
+  const onDragOver = useCallback((event: React.DragEvent) => {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+  }, []);
+
+  const onDrop = useCallback(
+    (event: React.DragEvent) => {
+      event.preventDefault();
+
+      const type = event.dataTransfer.getData('application/reactflow');
+      if (typeof type === 'undefined' || !type) return;
+
+      const position = reactFlowInstance?.screenToFlowPosition({
+        x: event.clientX,
+        y: event.clientY,
+      }) || { x: 100, y: 100 };
+
+      const id = `${type}_${Date.now().toString().slice(-4)}`;
+      const nameMap: any = {
+        api: 'API Request',
+        db_sp: 'Stored Procedure / DB',
+        condition: 'Decision Check',
+        loop: 'Loop Iterator',
+        auth: 'Authorize Service',
+        script: 'Custom Script',
+        wait: 'Wait / Delay'
+      };
+
+      // Default configs
+      let config: any = {};
+      if (type === 'api' || type === 'auth') {
+        config = { url: '', method: 'GET', authType: 'none' };
+      } else if (type === 'db_sp') {
+        config = { dbType: 'sqlite', connectionString: '', query: '', isStoredProcedure: false };
+      } else if (type === 'condition') {
+        config = { expression: '' };
+      } else if (type === 'loop') {
+        config = { arrayExpression: '' };
+      } else if (type === 'script') {
+        config = { language: 'javascript', code: '' };
+      } else if (type === 'wait') {
+        config = { expression: '10', minWaitSeconds: '1', maxWaitSeconds: '300' };
+      }
+
+      const newNode = {
+        id,
+        type: 'customNode',
+        position,
+        data: { 
+          label: nameMap[type] || 'Step Action', 
+          alias: id,
+          type, 
+          config,
+          handleDirection: 'vertical'
+        },
+        style: { width: 170, height: 100 }
+      };
+
+      takeHistorySnapshot(nodes, edges);
+      setNodes((nds) => nds.concat(newNode));
+      setIsDirty(true);
+    },
+    [reactFlowInstance, nodes, edges, activeWorkflow, takeHistorySnapshot]
+  );
+
+  const saveCanvas = async () => {
+    if (!activeWorkflow) return;
+    setShowSaveVersionModal(true);
+  };
+
+  const saveCanvasSilently = async (createNewVersion: boolean = false) => {
+    if (!activeWorkflow) return;
+
+    // Validate Step Alias uniqueness across all nodes
+    const duplicateAliases = nodes.filter((n, idx) => {
+      const aliasVal = (n.data.alias || n.id).trim();
+      return nodes.findIndex(other => (other.data.alias || other.id).trim() === aliasVal) !== idx;
+    });
+    if (duplicateAliases.length > 0) {
+      const firstDup = duplicateAliases[0].data.alias || duplicateAliases[0].id;
+      showToast(`Cannot save: Duplicate Step Alias "${firstDup}" is in use by another step.`, "error");
+      throw new Error(`Duplicate Step Alias "${firstDup}"`);
+    }
+
+    const currentViewport = reactFlowInstance ? reactFlowInstance.getViewport() : null;
+    const updatedTriggerConfig = {
+      ...(activeWorkflow.trigger_config || {}),
+      isLocked,
+      viewport: currentViewport || activeWorkflow.trigger_config?.viewport
+    };
+
+    const res = await axios.put(`/api/workflows/${activeWorkflow.id}`, {
+      name: activeWorkflow.name,
+      description: activeWorkflow.description,
+      trigger_type: activeWorkflow.trigger_type,
+      trigger_config: updatedTriggerConfig,
+      input_schema: activeWorkflow.input_schema,
+      result_schema: activeWorkflow.result_schema,
+      alias: activeWorkflow.alias,
+      auth_token: activeWorkflow.auth_token,
+      nodes,
+      edges,
+      createNewVersion
+    });
+    setActiveWorkflow(res.data);
+    setIsDirty(false);
+  };
+
+  const executeSaveCanvas = async (createNewVersion: boolean) => {
+    if (!activeWorkflow) return;
+    try {
+      await saveCanvasSilently(createNewVersion);
+      setShowSaveVersionModal(false);
+      showToast(createNewVersion ? 'New version saved successfully!' : 'Workflow overwritten successfully!', 'success');
+      
+      if (postSaveAction) {
+        const action = postSaveAction;
+        setPostSaveAction(null);
+        action();
+      }
+    } catch (err: any) {
+      console.error('Error saving workflow:', err);
+      showToast('Failed to save workflow: ' + err.message, 'error');
+    }
+  };
+
+  const runTestWorkflow = async () => {
+    if (!activeWorkflow) return;
+    if (isDirty) {
+      setShowRunWarningModal(true);
+    } else {
+      executeRunFlow();
+    }
+  };
+
+  const executeRunFlow = async () => {
+    if (!activeWorkflow) return;
+    try {
+      const res = await axios.post(`/api/workflows/${activeWorkflow.id}/trigger`, {});
+      showToast('Manual execution triggered successfully!', 'success');
+      handleViewRunInspector(res.data.runId);
+    } catch (err: any) {
+      console.error('Failed to run test:', err);
+      showToast('Error triggering run: ' + (err.response?.data?.error || err.message), 'error');
+    }
+  };
+
+  const handleDuplicateWorkflow = async (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      const res = await axios.post(`/api/workflows/${id}/duplicate`);
+      showToast(`Duplicated "${res.data.name}" successfully!`, 'success');
+      if (activeProject) {
+        fetchWorkflows(activeProject.id);
+      }
+    } catch (err: any) {
+      console.error('Error duplicating workflow:', err);
+      showToast('Failed to duplicate workflow: ' + (err.response?.data?.error || err.message), 'error');
+    }
+  };
+
+  const handleConfiguratorChange = (nodeId: string, updatedConfig: any, label: string, alias?: string) => {
+    takeHistorySnapshot(nodes, edges);
+    setNodes((nds) =>
+      nds.map((node) => {
+        if (node.id === nodeId) {
+          return {
+            ...node,
+            data: {
+              ...node.data,
+              label,
+              alias: alias || node.data.alias || node.id,
+              config: updatedConfig
+            }
+          };
+        }
+        return node;
+      })
+    );
+
+    // Keep active selected node in sync
+    setSelectedNode((curr: any) => {
+      if (curr?.id === nodeId) {
+        return {
+          ...curr,
+          data: {
+            ...curr.data,
+            label,
+            alias: alias || curr.data.alias || curr.id,
+            config: updatedConfig
+          }
+        };
+      }
+      return curr;
+    });
+    setIsDirty(true);
+  };
+
+  // Node selection triggers config sidebar drawer
+  const onNodeClick = (_e: any, flowNode: any) => {
+    if (page === 'editor') {
+      setSelectedNode(flowNode);
+    } else if (page === 'inspector') {
+      const nodeExec = nodeExecutions.find((ex: any) => ex.node_id === flowNode.id);
+      setSelectedInspectorNode({
+        flowNode,
+        execution: nodeExec
+      });
+    }
+  };
+
+  // Poll execution logs real-time if status is running
+  useEffect(() => {
+    let interval: any = null;
+    if (page === 'inspector' && activeRunId && inspectorRun?.status === 'running') {
+      interval = setInterval(() => {
+        fetchRunDetails(activeRunId);
+      }, 1000);
+    }
+    return () => {
+      if (interval) clearInterval(interval);
+    };
+  }, [page, activeRunId, inspectorRun]);
+
+  const filteredProjects = projects.filter(p => 
+    p.name.toLowerCase().includes(projectSearch.toLowerCase()) || 
+    (p.description || '').toLowerCase().includes(projectSearch.toLowerCase())
+  );
+
+  return (
+    <div className={`app-container ${isLightTheme ? 'light-theme' : ''}`}>
+      {/* Sidebar Navigation */}
+      <div 
+        className="sidebar" 
+        style={{ 
+          width: sidebarCollapsed ? '64px' : '220px', 
+          padding: sidebarCollapsed ? '15px 8px' : '15px',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'space-between',
+          transition: 'width 0.2s ease, padding 0.2s ease',
+          overflowX: 'hidden',
+          whiteSpace: 'nowrap'
+        }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div className="logo-container" style={{ justifyContent: sidebarCollapsed ? 'center' : 'flex-start', gap: '10px' }}>
+            <div className="logo-icon" style={{ flexShrink: 0 }}>
+              <Activity size={20} color="#fff" />
+            </div>
+            {!sidebarCollapsed && <span className="logo-text">FlowOrchestra</span>}
+          </div>
+
+          <ul className="nav-list" style={{ display: 'flex', flexDirection: 'column', gap: '4px', padding: 0, margin: 0 }}>
+            <li 
+              className={`nav-item ${page === 'projects' ? 'active' : ''}`}
+              style={{ justifyContent: sidebarCollapsed ? 'center' : 'flex-start', padding: '10px' }}
+              onClick={() => { setPage('projects'); setActiveProject(null); setActiveWorkflow(null); }}
+              title={sidebarCollapsed ? "All Projects" : undefined}
+            >
+              <Folder size={16} style={{ flexShrink: 0 }} />
+              {!sidebarCollapsed && <span>All Projects</span>}
+            </li>
+
+            <li 
+              className={`nav-item ${page === 'runs' && !activeWorkflow ? 'active' : ''}`}
+              style={{ justifyContent: sidebarCollapsed ? 'center' : 'flex-start', padding: '10px' }}
+              onClick={() => { setActiveWorkflow(null); fetchRuns(); setPage('runs'); }}
+              title={sidebarCollapsed ? "Global Runs Log" : undefined}
+            >
+              <History size={16} style={{ flexShrink: 0 }} />
+              {!sidebarCollapsed && <span>Global Runs Log</span>}
+            </li>
+
+            {/* Hierarchy Section */}
+            {activeProject && (
+              <div style={{ marginTop: '16px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                {!sidebarCollapsed && (
+                  <div style={{ 
+                    fontSize: '0.65rem', 
+                    fontWeight: 'bold', 
+                    color: 'var(--text-dark)', 
+                    textTransform: 'uppercase', 
+                    padding: '4px 10px', 
+                    letterSpacing: '0.05em' 
+                  }}>
+                    Hierarchy Scope
+                  </div>
+                )}
+                
+                <div 
+                  className={`nav-item ${page === 'workflows' ? 'active' : ''}`}
+                  style={{ 
+                    fontWeight: 600, 
+                    justifyContent: sidebarCollapsed ? 'center' : 'flex-start',
+                    padding: '10px'
+                  }}
+                  onClick={() => { setPage('workflows'); setActiveWorkflow(null); }}
+                  title={sidebarCollapsed ? `Project: ${activeProject.name}` : undefined}
+                >
+                  <Folder size={14} color="var(--accent-light)" style={{ flexShrink: 0 }} />
+                  {!sidebarCollapsed && (
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {activeProject.name}
+                    </span>
+                  )}
+                </div>
+
+                {/* Indented Workflows List */}
+                <div style={{ 
+                  paddingLeft: sidebarCollapsed ? '0' : '12px', 
+                  display: 'flex', 
+                  flexDirection: 'column', 
+                  gap: '2px', 
+                  borderLeft: sidebarCollapsed ? 'none' : '1px solid rgba(255,255,255,0.05)', 
+                  marginLeft: sidebarCollapsed ? '0' : '18px' 
+                }}>
+                  {workflows.map((w) => (
+                    <div
+                      key={w.id}
+                      className={`nav-item ${activeWorkflow?.id === w.id ? 'active' : ''}`}
+                      style={{ 
+                        padding: '6px 10px', 
+                        fontSize: '0.8rem', 
+                        borderRadius: '6px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: sidebarCollapsed ? 'center' : 'flex-start',
+                        gap: '8px'
+                      }}
+                      onClick={() => handleSelectWorkflow(w)}
+                      title={sidebarCollapsed ? `Workflow: ${w.name}` : undefined}
+                    >
+                      <div style={{ 
+                        width: '6px', 
+                        height: '6px', 
+                        borderRadius: '50%', 
+                        background: w.active === 1 ? 'var(--success)' : 'var(--text-dark)',
+                        flexShrink: 0
+                      }} />
+                      {!sidebarCollapsed && (
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
+                          {w.name}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                  {workflows.length === 0 && !sidebarCollapsed && (
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-dark)', padding: '6px 10px', fontStyle: 'italic' }}>
+                      No workflows
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+          </ul>
+        </div>
+
+        {/* Sidebar Bottom Controls */}
+        <div style={{ 
+          display: 'flex', 
+          flexDirection: sidebarCollapsed ? 'column' : 'row', 
+          gap: '8px', 
+          borderTop: '1px solid var(--border-color)', 
+          paddingTop: '12px',
+          alignItems: 'center',
+          justifyContent: 'space-between'
+        }}>
+          {/* Theme Switcher Button */}
+          <button 
+            className="btn btn-secondary" 
+            style={{ 
+              flex: 1, 
+              justifyContent: 'center', 
+              padding: '6px 0', 
+              fontSize: '0.8rem',
+              width: '100%',
+              display: 'flex',
+              gap: '6px',
+              border: 'none',
+              background: 'none'
+            }}
+            onClick={() => setIsLightTheme(!isLightTheme)}
+            title={isLightTheme ? "Switch to Dark Mode" : "Switch to Light Mode"}
+          >
+            {isLightTheme ? <Moon size={16} /> : <Sun size={16} />}
+            {!sidebarCollapsed && <span>Theme</span>}
+          </button>
+
+          {/* Minimize / Expand Toggle */}
+          <button 
+            className="btn btn-secondary" 
+            style={{ 
+              justifyContent: 'center', 
+              padding: '6px 10px',
+              border: 'none',
+              background: 'none'
+            }}
+            onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+            title={sidebarCollapsed ? "Expand Menu" : "Collapse Menu"}
+          >
+            {sidebarCollapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
+          </button>
+        </div>
+      </div>
+
+      {/* Main Page Area */}
+      <div className="main-content">
+        
+        {/* Projects Dashboard Page */}
+        {page === 'projects' && (
+          <>
+            <div className="top-header">
+              <div className="page-title-area">
+                <h1 className="page-title">Projects Dashboard</h1>
+                <span className="page-subtitle">Manage workspace scopes and trigger environments</span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <input 
+                  type="text" 
+                  className="form-input" 
+                  style={{ width: '200px', height: '32px', fontSize: '0.8rem', padding: '4px 10px' }}
+                  placeholder="Search projects..." 
+                  value={projectSearch}
+                  onChange={(e) => setProjectSearch(e.target.value)}
+                />
+                <button className="btn btn-primary" onClick={() => { setIsEditingProject(false); setNewProject({ name: '', description: '' }); setShowProjectModal(true); }}>
+                  <Plus size={16} />
+                  <span>New Project</span>
+                </button>
+              </div>
+            </div>
+
+            <div style={{ padding: '20px', overflowY: 'auto', flex: 1 }}>
+              <table className="run-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+                <thead>
+                  <tr>
+                    <th>Project Name</th>
+                    <th>Description</th>
+                    <th>Created At</th>
+                    <th>Updated At</th>
+                    <th style={{ width: '100px' }}>Status</th>
+                    <th style={{ width: '120px', textAlign: 'right' }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredProjects.map((project) => (
+                    <tr 
+                      key={project.id}
+                      onClick={() => handleSelectProject(project)}
+                      style={{ cursor: 'pointer' }}
+                    >
+                      <td style={{ fontWeight: 600, color: 'var(--text-main)' }}>{project.name}</td>
+                      <td style={{ color: 'var(--text-muted)' }}>{project.description || 'No description'}</td>
+                      <td>{new Date(project.created_at).toLocaleString()}</td>
+                      <td>{project.updated_at ? new Date(project.updated_at).toLocaleString() : '—'}</td>
+                      <td>
+                        <button
+                          className={`badge ${project.active === 1 ? 'badge-completed' : 'badge-failed'}`}
+                          style={{ border: 'none', cursor: 'pointer' }}
+                          onClick={(e) => handleToggleActiveProject(project, e)}
+                          title="Toggle active status"
+                        >
+                          {project.active === 1 ? 'Active' : 'Inactive'}
+                        </button>
+                      </td>
+                      <td style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
+                        <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+                          <button 
+                            className="btn btn-secondary"
+                            style={{ padding: '4px 8px', fontSize: '0.75rem' }}
+                            onClick={(e) => handleEditProjectClick(project, e)}
+                          >
+                            Edit
+                          </button>
+                          <button 
+                            className="btn btn-danger"
+                            style={{ padding: '4px 8px', fontSize: '0.75rem', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.2)' }}
+                            onClick={(e) => handleDeleteProject(project.id, e)}
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {filteredProjects.length === 0 && (
+                    <tr>
+                      <td colSpan={5} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
+                        <Folder size={32} style={{ opacity: 0.3, marginBottom: '8px' }} />
+                        <p>No projects found matching the criteria.</p>
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+
+        {/* Workflows Page */}
+        {page === 'workflows' && activeProject && (
+          <>
+            <div className="top-header">
+              <div className="page-title-area" style={{ flexDirection: 'row', alignItems: 'center', gap: '12px' }}>
+                <button className="btn btn-secondary" style={{ padding: '8px' }} onClick={() => setPage('projects')}>
+                  <ArrowLeft size={16} />
+                </button>
+                <div>
+                  <h1 className="page-title">{activeProject.name} Workflows</h1>
+                  <span className="page-subtitle">Design, trigger and toggle workflow automation setups</span>
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <input 
+                  type="text" 
+                  className="form-input" 
+                  style={{ width: '200px', height: '32px', fontSize: '0.8rem', padding: '4px 10px' }}
+                  placeholder="Search workflows..." 
+                  value={workflowSearch}
+                  onChange={(e) => setWorkflowSearch(e.target.value)}
+                />
+                <select
+                  className="form-select"
+                  style={{ height: '32px', padding: '4px 10px', fontSize: '0.8rem', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', color: 'var(--text-main)', borderRadius: '6px' }}
+                  value={workflowSort}
+                  onChange={(e) => setWorkflowSort(e.target.value)}
+                >
+                  <option value="date-desc">Newest First</option>
+                  <option value="date-asc">Oldest First</option>
+                  <option value="name-asc">Name: A-Z</option>
+                  <option value="name-desc">Name: Z-A</option>
+                </select>
+                <button className="btn btn-primary" onClick={() => setShowWorkflowModal(true)}>
+                  <Plus size={18} />
+                  <span>New Workflow</span>
+                </button>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: '24px', padding: '24px', flex: 1, overflow: 'hidden' }}>
+              
+              {/* Workflows List Grid */}
+              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '16px', overflowY: 'auto', paddingRight: '8px' }}>
+                {(() => {
+                  const filteredWorkflows = workflows
+                    .filter((w) => {
+                      const nameMatch = w.name.toLowerCase().includes(workflowSearch.toLowerCase());
+                      const descMatch = (w.description || '').toLowerCase().includes(workflowSearch.toLowerCase());
+                      const triggerMatch = w.trigger_type.toLowerCase().includes(workflowSearch.toLowerCase());
+                      return nameMatch || descMatch || triggerMatch;
+                    })
+                    .sort((a, b) => {
+                      if (workflowSort === 'date-desc') {
+                        return new Date(b.created_at || b.updated_at).getTime() - new Date(a.created_at || a.updated_at).getTime();
+                      } else if (workflowSort === 'date-asc') {
+                        return new Date(a.created_at || a.updated_at).getTime() - new Date(b.created_at || b.updated_at).getTime();
+                      } else if (workflowSort === 'name-asc') {
+                        return a.name.localeCompare(b.name);
+                      } else if (workflowSort === 'name-desc') {
+                        return b.name.localeCompare(a.name);
+                      }
+                      return 0;
+                    });
+
+                  return (
+                    <>
+                      <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                        Workflows List ({filteredWorkflows.length})
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                        {filteredWorkflows.map((w) => (
+                          <div 
+                            key={w.id} 
+                            className="project-card glass"
+                            onClick={() => handleSelectWorkflow(w)}
+                            style={{ 
+                              display: 'flex', 
+                              flexDirection: 'row', 
+                              alignItems: 'center', 
+                              justifyContent: 'space-between', 
+                              padding: '16px 20px', 
+                              gap: '24px',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                <span style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-main)' }}>{w.name}</span>
+                                <span className="badge badge-info" style={{ fontSize: '0.68rem', textTransform: 'uppercase' }}>
+                                  {w.trigger_type.replace('_', ' ')}
+                                </span>
+                              </div>
+                              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0, lineHeight: '1.4' }}>
+                                {w.description || 'No description provided.'}
+                              </p>
+                              <div style={{ display: 'flex', gap: '16px', fontSize: '0.7rem', color: 'var(--text-dark)', marginTop: '4px' }}>
+                                <div>Created: {w.created_at ? new Date(w.created_at).toLocaleString() : '—'}</div>
+                                <div>Updated: {w.updated_at ? new Date(w.updated_at).toLocaleString() : '—'}</div>
+                              </div>
+                            </div>
+
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
+                              <button 
+                                className={`badge ${w.active === 1 ? 'badge-completed' : 'badge-failed'}`}
+                                style={{ border: 'none', cursor: 'pointer', padding: '4px 10px' }}
+                                onClick={(e) => handleToggleActiveWorkflow(w, e)}
+                                title="Click to toggle trigger watchers"
+                              >
+                                {w.active === 1 ? 'Active' : 'Inactive'}
+                              </button>
+                              
+                              <div style={{ display: 'flex', gap: '6px' }}>
+                                <button 
+                                  className="btn btn-secondary" 
+                                  style={{ padding: '6px 10px', fontSize: '0.75rem', display: 'flex', gap: '4px', height: '32px', alignItems: 'center' }}
+                                  onClick={(e) => { e.stopPropagation(); handleViewWorkflowHistory(w); }}
+                                  title="Execution Logs History"
+                                >
+                                  <History size={13} />
+                                  <span>History</span>
+                                </button>
+                                <button 
+                                  className="btn btn-secondary" 
+                                  style={{ padding: '6px 10px', fontSize: '0.75rem', display: 'flex', gap: '4px', height: '32px', alignItems: 'center' }}
+                                  onClick={(e) => { e.stopPropagation(); setShowWorkflowConfigModal(w); setEditingConfigWf({ ...w }); }}
+                                  title="Configurations settings"
+                                >
+                                  <Settings size={13} />
+                                  <span>Config</span>
+                                </button>
+                                <button 
+                                  className="btn btn-secondary" 
+                                  style={{ padding: '6px', width: '32px', height: '32px', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'rgba(255, 255, 255, 0.04)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}
+                                  onClick={(e) => { e.stopPropagation(); handleDuplicateWorkflow(w.id, e); }}
+                                  title="Duplicate Workflow"
+                                >
+                                  <Copy size={13} />
+                                </button>
+                                <button 
+                                  className="btn btn-danger" 
+                                  style={{ padding: '6px', width: '32px', height: '32px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                                  onClick={(e) => { e.stopPropagation(); handleDeleteWorkflow(w.id, e); }}
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </div>
+
+                              <span style={{ fontSize: '0.78rem', color: 'var(--accent-light)', fontWeight: 600, marginLeft: '8px', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }} onClick={() => handleSelectWorkflow(w)}>
+                                Open Editor &rarr;
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                        {filteredWorkflows.length === 0 && (
+                          <div style={{ textAlign: 'center', padding: '60px', color: 'var(--text-muted)' }}>
+                            <GitBranch size={48} style={{ opacity: 0.3, marginBottom: '16px' }} />
+                            <h3>No workflows found</h3>
+                            <p>Try modifying your search or create a new workflow.</p>
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  );
+                })()}
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* Workflow Editor Canvas */}
+        {page === 'editor' && activeWorkflow && (
+          <div style={{ display: 'flex', flex: 1, height: 'calc(100vh - 56px)' }}>
+            
+            {/* Left nodes list sidebar */}
+            <div style={{ width: '180px', borderRight: '1px solid var(--border-color)', background: 'var(--bg-secondary)', display: 'flex', flexDirection: 'column', padding: '12px', gap: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', fontSize: '0.8rem', fontWeight: 'bold', textTransform: 'uppercase' }}>
+                <span>Actions Palette</span>
+              </div>
+              <p style={{ fontSize: '0.7rem', color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                Drag steps onto the canvas or click to add them:
+              </p>
+
+              <button 
+                className="btn btn-secondary" 
+                style={{ justifyContent: 'flex-start', cursor: 'grab' }} 
+                draggable 
+                onDragStart={(e) => onDragStart(e, 'auth')} 
+                onClick={() => addNodeToCanvas('auth')}
+              >
+                <Key size={14} color="var(--accent-light)" />
+                <span>Auth Node</span>
+              </button>
+
+              <button 
+                className="btn btn-secondary" 
+                style={{ justifyContent: 'flex-start', cursor: 'grab' }} 
+                draggable 
+                onDragStart={(e) => onDragStart(e, 'api')} 
+                onClick={() => addNodeToCanvas('api')}
+              >
+                <Send size={14} color="var(--accent)" />
+                <span>REST API Node</span>
+              </button>
+
+              <button 
+                className="btn btn-secondary" 
+                style={{ justifyContent: 'flex-start', cursor: 'grab' }} 
+                draggable 
+                onDragStart={(e) => onDragStart(e, 'db_sp')} 
+                onClick={() => addNodeToCanvas('db_sp')}
+              >
+                <Database size={14} color="var(--info)" />
+                <span>DB / SP Node</span>
+              </button>
+
+              <button 
+                className="btn btn-secondary" 
+                style={{ justifyContent: 'flex-start', cursor: 'grab' }} 
+                draggable 
+                onDragStart={(e) => onDragStart(e, 'condition')} 
+                onClick={() => addNodeToCanvas('condition')}
+              >
+                <GitBranch size={14} color="var(--warning)" />
+                <span>Condition Check</span>
+              </button>
+
+              <button 
+                className="btn btn-secondary" 
+                style={{ justifyContent: 'flex-start', cursor: 'grab' }} 
+                draggable 
+                onDragStart={(e) => onDragStart(e, 'loop')} 
+                onClick={() => addNodeToCanvas('loop')}
+              >
+                <RefreshCw size={14} color="#f472b6" />
+                <span>Loop Iterator</span>
+              </button>
+
+              <button 
+                className="btn btn-secondary" 
+                style={{ justifyContent: 'flex-start', cursor: 'grab' }} 
+                draggable 
+                onDragStart={(e) => onDragStart(e, 'script')} 
+                onClick={() => addNodeToCanvas('script')}
+              >
+                <Terminal size={14} color="#a855f7" />
+                <span>Custom Script</span>
+              </button>
+
+              <button 
+                className="btn btn-secondary" 
+                style={{ justifyContent: 'flex-start', cursor: 'grab' }} 
+                draggable 
+                onDragStart={(e) => onDragStart(e, 'wait')} 
+                onClick={() => addNodeToCanvas('wait')}
+              >
+                <Clock size={14} color="#38bdf8" />
+                <span>Wait / Delay</span>
+              </button>
+            </div>
+
+            {/* Core Designer Canvas — always flex:1, no jumping */}
+            <div style={{ flex: 1, height: '100%', position: 'relative', minWidth: 0 }}>
+              
+              {/* Canvas header controls */}
+              <div style={{ position: 'absolute', top: '16px', left: '16px', right: '16px', zIndex: 5, display: 'flex', justifyContent: 'space-between', pointerEvents: 'none' }}>
+                <div className="glass" style={{ padding: '8px 16px', borderRadius: '8px', display: 'flex', alignItems: 'center', gap: '12px', pointerEvents: 'auto' }}>
+                  <button className="btn btn-secondary" style={{ padding: '6px' }} onClick={() => setPage('workflows')}>
+                    <ArrowLeft size={14} />
+                  </button>
+                  <div>
+                    <h3 style={{ fontSize: '0.9rem', fontWeight: 600 }}>{activeWorkflow.name}</h3>
+                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Trigger: {activeWorkflow.trigger_type}</span>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', gap: '12px', pointerEvents: 'auto' }}>
+                  <button 
+                    className="btn btn-secondary" 
+                    style={{ padding: '6px 10px' }} 
+                    disabled={pastStates.length === 0}
+                    onClick={handleUndo}
+                    title="Undo"
+                  >
+                    <Undo size={14} style={{ opacity: pastStates.length === 0 ? 0.4 : 1 }} />
+                  </button>
+                  <button 
+                    className="btn btn-secondary" 
+                    style={{ padding: '6px 10px' }} 
+                    disabled={futureStates.length === 0}
+                    onClick={handleRedo}
+                    title="Redo"
+                  >
+                    <Redo size={14} style={{ opacity: futureStates.length === 0 ? 0.4 : 1 }} />
+                  </button>
+
+                  <button 
+                    className="btn btn-secondary" 
+                    onClick={() => {
+                      setIsLocked(!isLocked);
+                      setIsDirty(true);
+                    }}
+                    style={{ 
+                      padding: '6px 10px', 
+                      borderColor: isLocked ? 'var(--warning)' : undefined, 
+                      color: isLocked ? 'var(--warning)' : undefined 
+                    }}
+                    title={isLocked ? "Unlock Canvas Layout" : "Lock Canvas Layout"}
+                  >
+                    {isLocked ? <Lock size={14} /> : <Unlock size={14} />}
+                    <span>{isLocked ? 'Locked' : 'Lock'}</span>
+                  </button>
+
+                  <button 
+                    className="btn btn-secondary" 
+                    onClick={saveCanvas} 
+                    disabled={!isDirty} 
+                    style={{ opacity: isDirty ? 1 : 0.5, cursor: isDirty ? 'pointer' : 'not-allowed' }}
+                  >
+                    <Save size={16} />
+                    <span>Save</span>
+                  </button>
+                  <button className="btn btn-primary" onClick={runTestWorkflow}>
+                    <Play size={16} />
+                    <span>Run Flow</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* React Flow Editor */}
+              <ReactFlow
+                nodes={nodes}
+                edges={edges}
+                onNodesChange={onNodesChange}
+                onEdgesChange={onEdgesChange}
+                onConnect={onConnect}
+                nodeTypes={nodeTypes}
+                onNodeClick={onNodeClick}
+                onEdgeClick={onEdgeClick}
+                onInit={onInitReactFlow}
+                onDragOver={onDragOver}
+                onDrop={onDrop}
+                fitView
+                fitViewOptions={{ maxZoom: 1.2 }}
+                nodesDraggable={!isLocked}
+                nodesConnectable={!isLocked}
+              >
+                <Controls />
+                <MiniMap style={{ backgroundColor: 'var(--bg-secondary)', border: '1px solid var(--border-color)' }} />
+                <Background color="var(--text-muted)" gap={16} size={1} />
+              </ReactFlow>
+            </div>
+
+            {/* Config Drawer — only shows on node click */}
+            {selectedNode && (
+              <div style={{
+                width: '28%',
+                minWidth: '260px',
+                maxWidth: '480px',
+                height: '100%',
+                flexShrink: 0,
+                borderLeft: '1px solid var(--border-color)',
+                overflow: 'hidden'
+              }}>
+                <NodeConfigurator 
+                  node={selectedNode} 
+                  onChange={handleConfiguratorChange}
+                  onClose={() => setSelectedNode(null)}
+                  onDelete={deleteNode}
+                  allNodes={nodes}
+                  isLocked={isLocked}
+                />
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* History Runs List page */}
+        {page === 'runs' && (
+          <>
+            <div className="top-header">
+              <div className="page-title-area" style={{ flexDirection: 'row', alignItems: 'center', gap: '12px' }}>
+                <button className="btn btn-secondary" style={{ padding: '8px' }} onClick={() => setPage(activeWorkflow ? 'workflows' : 'projects')}>
+                  <ArrowLeft size={16} />
+                </button>
+                <div>
+                  <h1 className="page-title">
+                    {showAuditLog ? 'Audit Log — Deleted Runs' : (activeWorkflow ? `"${activeWorkflow.name}" Runs` : 'All Executed Runs')}
+                  </h1>
+                  <span className="page-subtitle">{showAuditLog ? 'Archived snapshots of deleted executions' : 'Inspect, re-run or delete execution logs'}</span>
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <button className="btn btn-secondary" style={{ fontSize: '0.8rem', gap: '6px' }}
+                  onClick={() => { setShowAuditLog(false); fetchRuns(activeWorkflow?.id); }}>
+                  <History size={14} />
+                  <span>Run Logs</span>
+                </button>
+                <button
+                  className="btn btn-secondary"
+                  style={{ fontSize: '0.8rem', gap: '6px', borderColor: showAuditLog ? 'var(--warning)' : undefined, color: showAuditLog ? 'var(--warning)' : undefined }}
+                  onClick={() => { setShowAuditLog(true); fetchAuditLogs(); }}>
+                  <ShieldAlert size={14} />
+                  <span>Audit Log</span>
+                </button>
+                <button className="btn btn-secondary" onClick={() => showAuditLog ? fetchAuditLogs() : fetchRuns(activeWorkflow?.id)}>
+                  <RefreshCw size={16} />
+                </button>
+              </div>
+            </div>
+
+            <div style={{ padding: '30px', overflowY: 'auto', flex: 1 }}>
+              {/* Active Runs Table */}
+              {!showAuditLog && (() => {
+                const filteredRuns = runs
+                  .filter((run) => {
+                    const idMatch = run.id.toLowerCase().includes(runSearch.toLowerCase());
+                    const wfMatch = (run.workflow_name || '').toLowerCase().includes(runSearch.toLowerCase());
+                    const statusMatch = (run.status || '').toLowerCase().includes(runSearch.toLowerCase());
+                    return idMatch || wfMatch || statusMatch;
+                  })
+                  .sort((a, b) => {
+                    if (runSort === 'date-desc') {
+                      return new Date(b.started_at).getTime() - new Date(a.started_at).getTime();
+                    } else if (runSort === 'date-asc') {
+                      return new Date(a.started_at).getTime() - new Date(b.started_at).getTime();
+                    } else if (runSort === 'status-asc') {
+                      return (a.status || '').localeCompare(b.status || '');
+                    } else if (runSort === 'status-desc') {
+                      return (b.status || '').localeCompare(a.status || '');
+                    }
+                    return 0;
+                  });
+
+                return (
+                  <>
+                    {/* Search, Sort and Bulk Operations Bar */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: '16px', marginBottom: '16px', flexWrap: 'wrap', alignItems: 'center' }}>
+                      <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+                        <input
+                          type="text"
+                          placeholder="Search runs by ID, workflow or status..."
+                          className="form-input"
+                          style={{ width: '280px', padding: '6px 12px', fontSize: '0.8rem', height: '32px' }}
+                          value={runSearch}
+                          onChange={(e) => setRunSearch(e.target.value)}
+                        />
+                        <select
+                          className="form-select"
+                          style={{ height: '32px', padding: '4px 10px', fontSize: '0.8rem', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', color: 'var(--text-main)', borderRadius: '6px' }}
+                          value={runSort}
+                          onChange={(e) => setRunSort(e.target.value)}
+                        >
+                          <option value="date-desc">Newest First</option>
+                          <option value="date-asc">Oldest First</option>
+                          <option value="status-asc">Status: A-Z</option>
+                          <option value="status-desc">Status: Z-A</option>
+                        </select>
+                      </div>
+
+                      {selectedRunIds.length > 0 && (
+                        <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                          <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{selectedRunIds.length} runs selected</span>
+                          <button
+                            className="btn btn-secondary"
+                            style={{ padding: '5px 10px', fontSize: '0.75rem', gap: '4px', color: 'var(--warning)', borderColor: 'rgba(245,158,11,0.3)', height: '32px' }}
+                            onClick={handleBulkArchive}
+                          >
+                            Archive Selected
+                          </button>
+                          <button
+                            className="btn btn-secondary"
+                            style={{ padding: '5px 10px', fontSize: '0.75rem', gap: '4px', color: 'var(--danger)', borderColor: 'rgba(239,68,68,0.3)', height: '32px' }}
+                            onClick={handleBulkDelete}
+                          >
+                            Delete Selected
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="glass" style={{ borderRadius: '16px', padding: '10px', overflow: 'hidden' }}>
+                      <table className="run-table">
+                        <thead>
+                          <tr>
+                            <th style={{ width: '40px', paddingLeft: '12px' }}>
+                              <input
+                                type="checkbox"
+                                checked={filteredRuns.length > 0 && selectedRunIds.length === filteredRuns.length}
+                                onChange={(e) => {
+                                  if (e.target.checked) {
+                                    setSelectedRunIds(filteredRuns.map(r => r.id));
+                                  } else {
+                                    setSelectedRunIds([]);
+                                  }
+                                }}
+                              />
+                            </th>
+                            <th>Run ID & Versions</th>
+                            <th>Workflow</th>
+                            <th>Trigger</th>
+                            <th>Started At</th>
+                            <th>Duration</th>
+                            <th>Status</th>
+                            <th style={{ textAlign: 'right', paddingRight: '16px' }}>Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredRuns.map((run) => {
+                            const completed = run.completed_at ? new Date(run.completed_at) : null;
+                            const started = new Date(run.started_at);
+                            const duration = completed ? ((completed.getTime() - started.getTime()) / 1000).toFixed(2) + 's' : 'Running...';
+                            const isRerun = run.trigger_data?._rerunOf;
+                            return (
+                              <tr key={run.id} onClick={() => handleViewRunInspector(run.id)} style={{ cursor: 'pointer' }}>
+                                <td style={{ paddingLeft: '12px' }} onClick={(e) => e.stopPropagation()}>
+                                  <input
+                                    type="checkbox"
+                                    checked={selectedRunIds.includes(run.id)}
+                                    onChange={(e) => {
+                                      if (e.target.checked) {
+                                        setSelectedRunIds(prev => [...prev, run.id]);
+                                      } else {
+                                        setSelectedRunIds(prev => prev.filter(id => id !== run.id));
+                                      }
+                                    }}
+                                  />
+                                </td>
+                                <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.78rem', color: 'var(--accent-light)' }}>
+                                  <div>{run.id.slice(0, 8)}...</div>
+                                  <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                                    W-v{run.workflow_version || 1} | Run-v{run.run_version || 1}
+                                  </div>
+                                  {isRerun && <div style={{ fontSize: '0.65rem', color: 'var(--warning)', marginTop: '2px' }}>↩ Re-run of {String(run.trigger_data._rerunOf).slice(0, 8)}</div>}
+                                </td>
+                                <td><span style={{ fontWeight: 600 }}>{run.workflow_name}</span></td>
+                                <td>
+                                  {run.trigger_data ? (
+                                    <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                                      {Object.keys(run.trigger_data).filter((k: string) => !k.startsWith('_')).length > 0 ? 'Payload' : 'Empty'}
+                                    </span>
+                                  ) : 'Manual'}
+                                </td>
+                                <td style={{ fontSize: '0.82rem' }}>{started.toLocaleString()}</td>
+                                <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.82rem' }}>{duration}</td>
+                                <td><span className={`badge badge-${run.status}`}>{run.status}</span></td>
+                                <td style={{ textAlign: 'right', paddingRight: '12px' }}>
+                                  <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }} onClick={(e) => e.stopPropagation()}>
+                                    <button
+                                      title="Re-run with current workflow definition"
+                                      className="btn btn-secondary"
+                                      style={{ padding: '5px 10px', fontSize: '0.72rem', gap: '4px', color: 'var(--success)', borderColor: 'rgba(16,185,129,0.3)' }}
+                                      onClick={(e) => handleRerunRun(run, e)}
+                                    >
+                                      <RotateCcw size={12} />
+                                      Re-run
+                                    </button>
+                                    <button
+                                      title="Delete and archive this run to audit log"
+                                      className="btn btn-secondary"
+                                      style={{ padding: '5px 10px', fontSize: '0.72rem', gap: '4px', color: 'var(--danger)', borderColor: 'rgba(239,68,68,0.3)' }}
+                                      onClick={(e) => handleDeleteRun(run, e)}
+                                    >
+                                      <Trash2 size={12} />
+                                      Delete
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                          {filteredRuns.length === 0 && (
+                            <tr>
+                              <td colSpan={8} style={{ textAlign: 'center', padding: '60px', color: 'var(--text-muted)' }}>
+                                <History size={36} style={{ opacity: 0.3, marginBottom: '8px' }} />
+                                <h3>No executions found</h3>
+                                <p>Start your triggers or search/filter to view runs.</p>
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                );
+              })()}
+
+              {/* Audit Log Table */}
+              {showAuditLog && (
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+                    <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                      {auditLogs.length} archived deletion record{auditLogs.length !== 1 ? 's' : ''}
+                    </div>
+                    {auditLogs.length > 0 && (
+                      <button
+                        className="btn btn-secondary"
+                        style={{ fontSize: '0.75rem', color: 'var(--danger)', borderColor: 'rgba(239,68,68,0.3)', gap: '5px' }}
+                        onClick={() => triggerConfirm(
+                          'Clear Audit Log',
+                          'Permanently delete all archived audit records? This cannot be undone.',
+                          async () => {
+                            await axios.delete('/api/runs/audit');
+                            setAuditLogs([]);
+                            showToast('Audit log cleared.', 'success');
+                          },
+                          'Clear All'
+                        )}>
+                        <Trash2 size={13} /> Clear All Records
+                      </button>
+                    )}
+                  </div>
+                  <div className="glass" style={{ borderRadius: '16px', padding: '10px', overflow: 'hidden' }}>
+                    <table className="run-table">
+                      <thead>
+                        <tr>
+                          <th>Original Run ID</th>
+                          <th>Workflow</th>
+                          <th>Project</th>
+                          <th>Status</th>
+                          <th style={{ textAlign: 'center' }}>Steps</th>
+                          <th>Originally Started</th>
+                          <th>Deleted At</th>
+                          <th>Reason</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {auditLogs.map((a: any) => (
+                          <tr key={a.id} style={{ opacity: 0.85 }}>
+                            <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.75rem', color: 'var(--text-muted)' }}>{a.original_run_id.slice(0, 16)}...</td>
+                            <td><span style={{ fontWeight: 600 }}>{a.workflow_name}</span></td>
+                            <td style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>{a.project_name}</td>
+                            <td><span className={`badge badge-${a.original_status}`}>{a.original_status}</span></td>
+                            <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.82rem', textAlign: 'center' }}>{a.step_count}</td>
+                            <td style={{ fontSize: '0.78rem' }}>{a.original_started_at ? new Date(a.original_started_at).toLocaleString() : '–'}</td>
+                            <td style={{ fontSize: '0.78rem', color: 'var(--warning)' }}>{a.deleted_at ? new Date(a.deleted_at).toLocaleString() : '–'}</td>
+                            <td style={{ fontSize: '0.75rem', color: 'var(--text-muted)', maxWidth: '160px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.deleted_reason}</td>
+                          </tr>
+                        ))}
+                        {auditLogs.length === 0 && (
+                          <tr>
+                            <td colSpan={8} style={{ textAlign: 'center', padding: '60px', color: 'var(--text-muted)' }}>
+                              <ShieldAlert size={36} style={{ opacity: 0.25, marginBottom: '8px' }} />
+                              <h3>Audit log is empty</h3>
+                              <p>Deleted runs will appear here as archived records.</p>
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
+        {/* Read-Only Run Inspector */}
+        {page === 'inspector' && inspectorRun && (
+          <div style={{ display: 'flex', flex: 1, height: 'calc(100vh - 56px)' }}>
+            
+            {/* Core inspector workflow read-only viewport */}
+            <div style={{ flex: 1, height: '100%', position: 'relative' }}>
+              
+              <div style={{ position: 'absolute', top: '16px', left: '16px', right: '16px', zIndex: 5, display: 'flex', justifyContent: 'space-between', pointerEvents: 'none' }}>
+                <div className="glass" style={{ padding: '8px 16px', borderRadius: '8px', display: 'flex', alignItems: 'center', gap: '12px', pointerEvents: 'auto' }}>
+                  <button className="btn btn-secondary" style={{ padding: '6px' }} onClick={() => handleViewWorkflowHistory(activeWorkflow)}>
+                    <ArrowLeft size={14} />
+                  </button>
+                  <div>
+                    <h3 style={{ fontSize: '0.9rem', fontWeight: 600 }}>Run {inspectorRun.id.slice(0, 8)} Details</h3>
+                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Workflow: {inspectorRun.workflow_name}</span>
+                  </div>
+                </div>
+
+                {/* View Mode Toggle */}
+                <div className="glass" style={{ padding: '4px', borderRadius: '8px', display: 'flex', gap: '4px', pointerEvents: 'auto' }}>
+                  <button 
+                    className={`btn ${inspectorViewMode === 'canvas' ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{ padding: '6px 12px', fontSize: '0.8rem', borderRadius: '6px' }}
+                    onClick={() => setInspectorViewMode('canvas')}
+                  >
+                    Visual Canvas
+                  </button>
+                  <button 
+                    className={`btn ${inspectorViewMode === 'table' ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{ padding: '6px 12px', fontSize: '0.8rem', borderRadius: '6px' }}
+                    onClick={() => setInspectorViewMode('table')}
+                  >
+                    Steps Log Table
+                  </button>
+                </div>
+
+                <div className="glass" style={{ padding: '8px 16px', borderRadius: '8px', display: 'flex', alignItems: 'center', gap: '10px', pointerEvents: 'auto' }}>
+                  <span style={{ fontSize: '0.85rem' }}>Status:</span>
+                  <span className={`badge badge-${inspectorRun.status}`}>
+                    {inspectorRun.status}
+                  </span>
+                  <div style={{ width: '1px', height: '20px', background: 'var(--border-color)' }} />
+                  <button
+                    title="Re-run with current workflow definition"
+                    className="btn btn-secondary"
+                    style={{ padding: '4px 10px', fontSize: '0.72rem', gap: '4px', color: 'var(--success)', borderColor: 'rgba(16,185,129,0.3)' }}
+                    onClick={async () => {
+                      try {
+                        showToast('Starting re-run...', 'info');
+                        const res = await axios.post(`/api/runs/${inspectorRun.id}/rerun`);
+                        showToast(`Re-run started: ${res.data.newRunId.slice(0, 8)}...`, 'success');
+                        setTimeout(() => handleViewRunInspector(res.data.newRunId), 900);
+                      } catch (err: any) {
+                        showToast('Re-run failed: ' + (err as any).message, 'error');
+                      }
+                    }}
+                  >
+                    <RotateCcw size={12} /> Re-run
+                  </button>
+                  <button
+                    title="Delete this run and archive to audit log"
+                    className="btn btn-secondary"
+                    style={{ padding: '4px 10px', fontSize: '0.72rem', gap: '4px', color: 'var(--danger)', borderColor: 'rgba(239,68,68,0.3)' }}
+                    onClick={() => triggerConfirm(
+                      'Delete Run',
+                      'Archive and delete this run? It will be saved to the Audit Log.',
+                      async () => {
+                        await axios.delete(`/api/runs/${inspectorRun.id}`, { data: { reason: 'Deleted from inspector view' } });
+                        showToast('Run deleted and archived.', 'success');
+                        setPage('runs');
+                        fetchRuns(activeWorkflow?.id);
+                      },
+                      'Delete & Archive'
+                    )}
+                  >
+                    <Trash2 size={12} /> Delete
+                  </button>
+                </div>
+              </div>
+
+              {/* Canvas or Table Renderer */}
+              {inspectorViewMode === 'canvas' ? (
+                <ReactFlow
+                  nodes={nodes}
+                  edges={edges}
+                  nodeTypes={nodeTypes}
+                  onNodeClick={onNodeClick}
+                  nodesConnectable={false}
+                  nodesDraggable={false}
+                  fitView
+                >
+                  <Controls />
+                  <Background color="var(--text-muted)" gap={16} size={1} />
+                </ReactFlow>
+              ) : (              <div style={{ padding: '80px 24px 24px 24px', height: '100%', overflowY: 'auto' }}>
+                {/* Run Summary Bar */}
+                <div className="glass" style={{ borderRadius: '12px', padding: '16px 24px', marginBottom: '20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '20px', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                      <span style={{ fontSize: '0.65rem', textTransform: 'uppercase', color: 'var(--text-dark)', letterSpacing: '0.08em' }}>Total Steps</span>
+                      <span style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--text-main)', lineHeight: 1 }}>{nodeExecutions.length}</span>
+                    </div>
+                    <div style={{ width: '1px', height: '36px', background: 'var(--border-color)' }} />
+                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                      <span style={{ fontSize: '0.65rem', textTransform: 'uppercase', color: 'var(--text-dark)', letterSpacing: '0.08em' }}>Completed</span>
+                      <span style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--success)', lineHeight: 1 }}>
+                        {nodeExecutions.filter((e: any) => e.status === 'completed').length}
+                      </span>
+                    </div>
+                    <div style={{ width: '1px', height: '36px', background: 'var(--border-color)' }} />
+                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                      <span style={{ fontSize: '0.65rem', textTransform: 'uppercase', color: 'var(--text-dark)', letterSpacing: '0.08em' }}>Failed</span>
+                      <span style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--danger)', lineHeight: 1 }}>
+                        {nodeExecutions.filter((e: any) => e.status === 'failed').length}
+                      </span>
+                    </div>
+                    <div style={{ width: '1px', height: '36px', background: 'var(--border-color)' }} />
+                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                      <span style={{ fontSize: '0.65rem', textTransform: 'uppercase', color: 'var(--text-dark)', letterSpacing: '0.08em' }}>Total Time</span>
+                      <span style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--info)', lineHeight: 1 }}>
+                        {(() => {
+                          const first = nodeExecutions[0]?.started_at;
+                          const last = nodeExecutions[nodeExecutions.length - 1]?.completed_at;
+                          if (first && last) {
+                            const ms = new Date(last).getTime() - new Date(first).getTime();
+                            return ms > 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
+                          }
+                          return '–';
+                        })()}
+                      </span>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <button
+                      className="btn btn-secondary"
+                      style={{ fontSize: '0.75rem', padding: '6px 12px' }}
+                      onClick={() => setExpandedExecId(expandedExecId ? null : 'all')}
+                    >
+                      {expandedExecId === 'all' ? 'Collapse All' : 'Expand All'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Timeline Steps */}
+                {nodeExecutions.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '80px 0', color: 'var(--text-muted)' }}>
+                    <History size={48} style={{ opacity: 0.2, marginBottom: '12px' }} />
+                    <h3 style={{ fontSize: '1rem', marginBottom: '4px' }}>No steps executed</h3>
+                    <p style={{ fontSize: '0.85rem' }}>Trigger or run the workflow to see step-by-step logs here.</p>
+                  </div>
+                ) : (
+                  <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: '0' }}>
+                    {/* Vertical connector line */}
+                    <div style={{
+                      position: 'absolute',
+                      left: '19px',
+                      top: '38px',
+                      bottom: '20px',
+                      width: '2px',
+                      background: 'linear-gradient(to bottom, var(--accent-glow), transparent)',
+                      zIndex: 0
+                    }} />
+
+                    {nodeExecutions.map((exec: any, idx: number) => {
+                      const started = exec.started_at ? new Date(exec.started_at) : null;
+                      const completed = exec.completed_at ? new Date(exec.completed_at) : null;
+                      const durationMs = started && completed ? completed.getTime() - started.getTime() : null;
+                      const durationStr = durationMs !== null ? (durationMs > 1000 ? `${(durationMs / 1000).toFixed(2)}s` : `${durationMs}ms`) : '–';
+                      const isExpanded = expandedExecId === exec.id || expandedExecId === 'all';
+
+                      // Safe string coercions — prevent React error #31 (objects rendered as children)
+                      const safeStr = (val: any): string => {
+                        if (val === null || val === undefined) return '';
+                        if (typeof val === 'string') return val;
+                        return JSON.stringify(val, null, 2);
+                      };
+                      const safeJson = (val: any): string => {
+                        if (val === null || val === undefined) return '';
+                        try {
+                          const parsed = typeof val === 'string' ? JSON.parse(val) : val;
+                          return JSON.stringify(parsed, null, 2);
+                        } catch {
+                          return typeof val === 'string' ? val : JSON.stringify(val);
+                        }
+                      };
+
+                      const nodeName = safeStr(exec.node_name);
+                      const nodeId = safeStr(exec.node_id);
+                      const nodeType = safeStr(exec.node_type);
+                      const inputDisplay = exec.input_data ? safeJson(exec.input_data) : '— No input data logged —';
+                      const outputDisplay = exec.output_data ? safeJson(exec.output_data) : '— No output data logged —';
+                      const errorDisplay = exec.error_message ? safeStr(exec.error_message) : null;
+                      const logsDisplay = exec.logs ? safeStr(exec.logs) : null;
+
+                      const statusColor = exec.status === 'completed' ? 'var(--success)' : exec.status === 'failed' ? 'var(--danger)' : 'var(--warning)';
+                      const statusBg = exec.status === 'completed' ? 'rgba(16,185,129,0.12)' : exec.status === 'failed' ? 'rgba(239,68,68,0.12)' : 'rgba(245,158,11,0.12)';
+                      const statusIcon = exec.status === 'completed' ? '✓' : exec.status === 'failed' ? '✕' : '⏳';
+
+                      const typeColors: Record<string, string> = {
+                        api: '#818cf8', auth: '#facc15', condition: '#f59e0b', loop: '#f472b6',
+                        script: '#c084fc', db_sp: '#22d3ee', wait: '#7dd3fc', trigger: '#34d399'
+                      };
+                      const typeColor = typeColors[nodeType] || 'var(--text-muted)';
+
+                      return (
+                        <div key={exec.id} style={{ position: 'relative', paddingLeft: '48px', paddingBottom: '12px', zIndex: 1 }}>
+                          {/* Step Dot */}
+                          <div style={{
+                            position: 'absolute',
+                            left: '0',
+                            top: '12px',
+                            width: '38px',
+                            height: '38px',
+                            borderRadius: '50%',
+                            background: statusBg,
+                            border: `2px solid ${statusColor}`,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontWeight: 700,
+                            fontSize: '0.8rem',
+                            color: statusColor,
+                            boxShadow: `0 0 12px ${statusColor}40`,
+                            zIndex: 2
+                          }}>
+                            {statusIcon}
+                          </div>
+
+                          {/* Step Card */}
+                          <div className="glass" style={{
+                            borderRadius: '10px',
+                            border: `1px solid ${isExpanded ? statusColor + '40' : 'var(--border-color)'}`,
+                            overflow: 'hidden',
+                            transition: 'border-color 0.2s ease'
+                          }}>
+                            {/* Card Header Row */}
+                            <div
+                              style={{
+                                display: 'grid',
+                                gridTemplateColumns: '1fr auto auto auto auto',
+                                alignItems: 'center',
+                                gap: '16px',
+                                padding: '12px 16px',
+                                cursor: 'pointer',
+                                userSelect: 'none'
+                              }}
+                              onClick={() => setExpandedExecId(isExpanded && expandedExecId !== 'all' ? null : exec.id)}
+                            >
+                              {/* Step Name & ID */}
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                                <div style={{
+                                  width: '26px', height: '26px', borderRadius: '6px',
+                                  background: `${typeColor}20`, border: `1px solid ${typeColor}60`,
+                                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                  fontSize: '0.65rem', fontWeight: 700, color: typeColor, flexShrink: 0
+                                }}>
+                                  {(idx + 1)}
+                                </div>
+                                <div style={{ minWidth: 0 }}>
+                                  <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                    {nodeName}
+                                  </div>
+                                  <div style={{ fontSize: '0.65rem', color: 'var(--text-dark)', fontFamily: 'var(--font-mono)' }}>
+                                    id: {nodeId}
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* Type Badge */}
+                              <span style={{
+                                padding: '3px 8px', borderRadius: '4px',
+                                background: `${typeColor}15`, border: `1px solid ${typeColor}40`,
+                                fontSize: '0.7rem', fontWeight: 600, color: typeColor, textTransform: 'uppercase',
+                                fontFamily: 'var(--font-mono)', whiteSpace: 'nowrap'
+                              }}>
+                                {nodeType}
+                              </span>
+
+                              {/* Status Badge */}
+                              <span className={`badge badge-${exec.status}`} style={{ whiteSpace: 'nowrap' }}>
+                                {exec.status}
+                              </span>
+
+                              {/* Duration */}
+                              <div style={{ textAlign: 'right', minWidth: '60px' }}>
+                                <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-main)', fontFamily: 'var(--font-mono)' }}>{durationStr}</div>
+                                <div style={{ fontSize: '0.65rem', color: 'var(--text-dark)' }}>duration</div>
+                              </div>
+
+                              {/* Expand Toggle */}
+                              <div style={{
+                                width: '28px', height: '28px', borderRadius: '6px',
+                                background: 'rgba(255,255,255,0.05)',
+                                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                color: 'var(--text-muted)', fontSize: '0.8rem',
+                                transition: 'transform 0.2s ease',
+                                transform: isExpanded ? 'rotate(90deg)' : 'none',
+                                flexShrink: 0
+                              }}>
+                                ›
+                              </div>
+                            </div>
+
+                            {/* Expanded Detail Panel */}
+                            {isExpanded && (
+                              <div style={{ borderTop: `1px solid ${statusColor}25`, background: 'rgba(0,0,0,0.2)' }}>
+                                {/* Timestamps Bar */}
+                                <div style={{ display: 'flex', gap: '24px', padding: '10px 16px', borderBottom: '1px solid var(--border-color)', flexWrap: 'wrap' }}>
+                                  <div>
+                                    <span style={{ fontSize: '0.65rem', color: 'var(--text-dark)', textTransform: 'uppercase' }}>Started At</span>
+                                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                                      {started ? started.toLocaleTimeString() : '–'}
+                                    </div>
+                                  </div>
+                                  <div>
+                                    <span style={{ fontSize: '0.65rem', color: 'var(--text-dark)', textTransform: 'uppercase' }}>Completed At</span>
+                                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                                      {completed ? completed.toLocaleTimeString() : 'Still running...'}
+                                    </div>
+                                  </div>
+                                  <div>
+                                    <span style={{ fontSize: '0.65rem', color: 'var(--text-dark)', textTransform: 'uppercase' }}>Execution ID</span>
+                                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                                      {exec.id?.slice(0, 16)}...
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {/* Error Banner */}
+                                {errorDisplay && (
+                                  <div style={{ margin: '12px 16px 0', padding: '10px 14px', background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: '8px', display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
+                                    <AlertCircle size={16} color="var(--danger)" style={{ flexShrink: 0, marginTop: '1px' }} />
+                                    <div>
+                                      <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--danger)', marginBottom: '4px', textTransform: 'uppercase' }}>Handled Exception</div>
+                                      <code style={{ fontSize: '0.78rem', color: '#fca5a5', fontFamily: 'var(--font-mono)', whiteSpace: 'pre-wrap', lineHeight: '1.5' }}>
+                                        {errorDisplay}
+                                      </code>
+                                    </div>
+                                  </div>
+                                )}
+
+                                {/* 3-column detail grid */}
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', padding: '12px 16px' }}>
+                                  {/* Input */}
+                                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                      <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'var(--accent-light)' }} />
+                                      <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--accent-light)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                                        Step Input / Config
+                                      </span>
+                                    </div>
+                                    <pre style={{
+                                      background: 'rgba(0,0,0,0.35)',
+                                      border: '1px solid rgba(99,102,241,0.2)',
+                                      borderRadius: '8px',
+                                      padding: '12px',
+                                      fontSize: '0.72rem',
+                                      maxHeight: '200px',
+                                      overflowY: 'auto',
+                                      color: '#cbd5e1',
+                                      fontFamily: 'var(--font-mono)',
+                                      whiteSpace: 'pre-wrap',
+                                      wordBreak: 'break-word',
+                                      margin: 0,
+                                      lineHeight: '1.5'
+                                    }}>
+                                      {inputDisplay}
+                                    </pre>
+                                  </div>
+
+                                  {/* Output */}
+                                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                      <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'var(--success)' }} />
+                                      <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--success)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                                        Step Output / Result
+                                      </span>
+                                    </div>
+                                    <pre style={{
+                                      background: 'rgba(0,0,0,0.35)',
+                                      border: '1px solid rgba(16,185,129,0.2)',
+                                      borderRadius: '8px',
+                                      padding: '12px',
+                                      fontSize: '0.72rem',
+                                      maxHeight: '200px',
+                                      overflowY: 'auto',
+                                      color: '#cbd5e1',
+                                      fontFamily: 'var(--font-mono)',
+                                      whiteSpace: 'pre-wrap',
+                                      wordBreak: 'break-word',
+                                      margin: 0,
+                                      lineHeight: '1.5'
+                                    }}>
+                                      {outputDisplay}
+                                    </pre>
+                                  </div>
+                                </div>
+
+                                {/* Execution Logs Console */}
+                                <div style={{ padding: '0 16px 16px 16px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                    <Terminal size={13} color="var(--info)" />
+                                    <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--info)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                                      Execution Console Logs
+                                    </span>
+                                  </div>
+                                  <div style={{
+                                    background: '#0a0e14',
+                                    border: '1px solid rgba(6,182,212,0.2)',
+                                    borderRadius: '8px',
+                                    padding: '12px 14px',
+                                    fontFamily: 'var(--font-mono)',
+                                    fontSize: '0.72rem',
+                                    color: '#94a3b8',
+                                    maxHeight: '160px',
+                                    overflowY: 'auto',
+                                    lineHeight: '1.7',
+                                    whiteSpace: 'pre-wrap'
+                                  }}>
+                                    {logsDisplay ? logsDisplay.split('\n').map((line: string, i: number) => (
+                                      <div key={i} style={{ display: 'flex', gap: '8px' }}>
+                                        <span style={{ color: '#475569', userSelect: 'none', minWidth: '18px', textAlign: 'right', flexShrink: 0 }}>{i + 1}</span>
+                                        <span style={{ color: line.startsWith('Execution failed') || line.startsWith('Starting execution') ? '#7dd3fc' : '#94a3b8' }}>{line}</span>
+                                      </div>
+                                    )) : (
+                                      <span style={{ color: '#475569', fontStyle: 'italic' }}>No console output recorded for this step.</span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+            </div>
+
+            {/* Read-only logs inspector right drawer */}
+            {inspectorViewMode === 'canvas' && (
+              selectedInspectorNode ? (
+                <div className="details-drawer glass">
+                  <div className="drawer-header">
+                    <div>
+                      <h3 style={{ fontSize: '1rem', fontWeight: 600 }}>
+                        {selectedInspectorNode.flowNode.data.label}
+                      </h3>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                        Execution ID: {selectedInspectorNode.execution?.id || 'Skipped/Queued'}
+                      </span>
+                    </div>
+                    <button 
+                      onClick={() => setSelectedInspectorNode(null)} 
+                      style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
+                    >
+                      <X size={20} />
+                    </button>
+                  </div>
+
+                  <div className="drawer-body">
+                    <div className="form-group">
+                      <label className="form-label">Step Type</label>
+                      <span style={{ fontSize: '0.85rem', textTransform: 'uppercase', color: 'var(--accent-light)' }}>
+                        {selectedInspectorNode.flowNode.data.type}
+                      </span>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Execution Status</label>
+                      <span className={`badge badge-${selectedInspectorNode.execution?.status || 'skipped'}`} style={{ width: 'fit-content' }}>
+                        {selectedInspectorNode.execution?.status || 'skipped'}
+                      </span>
+                    </div>
+
+                    {selectedInspectorNode.execution ? (
+                      <>
+                        <div className="form-group">
+                          <label className="form-label">Execution Logs</label>
+                          <div className="log-console">
+                            {selectedInspectorNode.execution.logs || 'No logs generated.'}
+                          </div>
+                        </div>
+
+                        {selectedInspectorNode.execution.output_data && (
+                          <div className="form-group">
+                            <label className="form-label">Output Payload</label>
+                            <pre style={{ 
+                              background: 'rgba(0,0,0,0.3)', 
+                              border: '1px solid var(--border-color)',
+                              borderRadius: '8px', 
+                              padding: '12px', 
+                              fontSize: '0.75rem', 
+                              overflowX: 'auto',
+                              fontFamily: 'var(--font-mono)',
+                              color: '#93c5fd'
+                            }}>
+                              {JSON.stringify(selectedInspectorNode.execution.output_data, null, 2)}
+                            </pre>
+                          </div>
+                        )}
+
+                        {selectedInspectorNode.execution.error_message && (
+                          <div className="form-group">
+                            <label className="form-label" style={{ color: 'var(--danger)' }}>Error Details</label>
+                            <span style={{ fontSize: '0.85rem', color: 'var(--danger)' }}>
+                              {selectedInspectorNode.execution.error_message}
+                            </span>
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div style={{ textAlign: 'center', padding: '40px 10px', color: 'var(--text-dark)', display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'center' }}>
+                        <AlertCircle size={28} />
+                        <p>This node was skipped or not executed in this path flow.</p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="details-drawer glass" style={{ justifyContent: 'center', alignItems: 'center', padding: '40px', color: 'var(--text-muted)' }}>
+                  <Terminal size={32} style={{ marginBottom: '12px', opacity: 0.5 }} />
+                  <h4 style={{ textAlign: 'center' }}>Select a node in the graph viewport to inspect logs and parameters</h4>
+                </div>
+              )
+            )}
+
+          </div>
+        )}
+
+      </div>
+
+      {/* MODAL: CREATE PROJECT */}
+      {showProjectModal && (
+        <div className="modal-overlay">
+          <div className="modal-content glass" style={{ maxWidth: '500px' }}>
+            <div className="modal-header">
+              <h2 style={{ fontSize: '1.25rem', fontWeight: 700 }}>
+                {isEditingProject ? 'Edit Project Details' : 'Create New Project'}
+              </h2>
+              <button 
+                onClick={() => {
+                  setShowProjectModal(false);
+                  setIsEditingProject(false);
+                  setEditingProjectId(null);
+                  setNewProject({ name: '', description: '' });
+                }}
+                style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <form onSubmit={handleCreateProject}>
+              <div className="form-group">
+                <label className="form-label">Project Name</label>
+                <input 
+                  type="text" 
+                  className="form-input" 
+                  required
+                  value={newProject.name} 
+                  onChange={(e) => setNewProject({ ...newProject, name: e.target.value })}
+                  placeholder="E.g., Production Billing Pipelines" 
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Description</label>
+                <textarea 
+                  className="form-textarea" 
+                  rows={2}
+                  value={newProject.description} 
+                  onChange={(e) => setNewProject({ ...newProject, description: e.target.value })}
+                  placeholder="Describe the scope of this workflow group..." 
+                />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '24px' }}>
+                <button 
+                  type="button" 
+                  className="btn btn-secondary" 
+                  onClick={() => {
+                    setShowProjectModal(false);
+                    setIsEditingProject(false);
+                    setEditingProjectId(null);
+                    setNewProject({ name: '', description: '' });
+                  }}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary">
+                  {isEditingProject ? 'Save Changes' : 'Create Project'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CREATE WORKFLOW */}
+      {showWorkflowModal && (
+        <div className="modal-overlay">
+          <div className="modal-content glass" style={{ maxWidth: '600px' }}>
+            <div className="modal-header">
+              <h2 style={{ fontSize: '1.25rem', fontWeight: 700 }}>Create New Workflow</h2>
+              <button 
+                onClick={() => setShowWorkflowModal(false)}
+                style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <form onSubmit={handleCreateWorkflow} style={{ maxHeight: '75vh', overflowY: 'auto', paddingRight: '4px' }}>
+              <div className="form-group">
+                <label className="form-label">Workflow Name</label>
+                <input 
+                  type="text" 
+                  className="form-input" 
+                  required
+                  value={newWorkflow.name} 
+                  onChange={(e) => setNewWorkflow({ ...newWorkflow, name: e.target.value })}
+                  placeholder="E.g., Sync Bank Transactions" 
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Description</label>
+                <textarea 
+                  className="form-textarea" 
+                  rows={2}
+                  value={newWorkflow.description} 
+                  onChange={(e) => setNewWorkflow({ ...newWorkflow, description: e.target.value })}
+                  placeholder="What operations does this sequence handle?" 
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Trigger Event Type</label>
+                <select 
+                  className="form-select"
+                  value={newWorkflow.trigger_type}
+                  onChange={(e) => setNewWorkflow({ ...newWorkflow, trigger_type: e.target.value })}
+                >
+                  <option value="manual">Manual Trigger Only (REST API / UI button)</option>
+                  <option value="webhook">HTTP Webhook Listener (Accepts JSON body POSTs)</option>
+                  <option value="file_watcher">Filesystem Watcher (Fires when file is created)</option>
+                  <option value="db_poller">Database Entry Watcher (Queries target DB table periodically)</option>
+                  <option value="timer">Timer / Scheduler Trigger (Interval or Calendar Schedule)</option>
+                </select>
+              </div>
+
+              {/* Dynamic trigger configurations inputs */}
+              {newWorkflow.trigger_type === 'file_watcher' && (
+                <fieldset style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '16px', marginBottom: '16px' }}>
+                  <legend style={{ fontSize: '0.8rem', fontWeight: 'bold', color: 'var(--accent-light)', padding: '0 8px' }}>File Trigger Config</legend>
+                  
+                  <div className="form-group">
+                    <label className="form-label">Watch Directory Path</label>
+                    <input 
+                      type="text" 
+                      className="form-input" 
+                      required
+                      value={newWorkflow.trigger_config.folderPath}
+                      onChange={(e) => setNewWorkflow({
+                        ...newWorkflow,
+                        trigger_config: { ...newWorkflow.trigger_config, folderPath: e.target.value }
+                      })}
+                      placeholder="E.g., D:/Projects/workflow/temp_watcher" 
+                    />
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label">File Pattern Glob</label>
+                    <input 
+                      type="text" 
+                      className="form-input" 
+                      value={newWorkflow.trigger_config.pattern}
+                      onChange={(e) => setNewWorkflow({
+                        ...newWorkflow,
+                        trigger_config: { ...newWorkflow.trigger_config, pattern: e.target.value }
+                      })}
+                      placeholder="E.g., *.json or *.*" 
+                    />
+                  </div>
+                </fieldset>
+              )}
+
+              {newWorkflow.trigger_type === 'db_poller' && (
+                <fieldset style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '16px', marginBottom: '16px' }}>
+                  <legend style={{ fontSize: '0.8rem', fontWeight: 'bold', color: 'var(--accent-light)', padding: '0 8px' }}>Database Poller Config</legend>
+
+                  <div className="form-group">
+                    <label className="form-label">Target Database Type</label>
+                    <select 
+                      className="form-select"
+                      value={newWorkflow.trigger_config.dbType}
+                      onChange={(e) => setNewWorkflow({
+                        ...newWorkflow,
+                        trigger_config: { ...newWorkflow.trigger_config, dbType: e.target.value }
+                      })}
+                    >
+                      <option value="sqlite">SQLite</option>
+                      <option value="postgres">PostgreSQL</option>
+                      <option value="mysql">MySQL</option>
+                      <option value="mssql">MSSQL</option>
+                    </select>
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label">Connection String</label>
+                    <input 
+                      type="text" 
+                      className="form-input" 
+                      required
+                      value={newWorkflow.trigger_config.connectionString}
+                      onChange={(e) => setNewWorkflow({
+                        ...newWorkflow,
+                        trigger_config: { ...newWorkflow.trigger_config, connectionString: e.target.value }
+                      })}
+                      placeholder="Connection URL or sqlite file path" 
+                    />
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label">Polling Query SQL (e.g. Fetch unprocessed records)</label>
+                    <textarea 
+                      className="form-textarea" 
+                      rows={2}
+                      required
+                      value={newWorkflow.trigger_config.query}
+                      onChange={(e) => setNewWorkflow({
+                        ...newWorkflow,
+                        trigger_config: { ...newWorkflow.trigger_config, query: e.target.value }
+                      })}
+                      placeholder="SELECT * FROM transactions WHERE status = 'pending' LIMIT 5" 
+                    />
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label">Mark as Processed SQL Query (e.g. Set processing flag)</label>
+                    <input 
+                      type="text" 
+                      className="form-input" 
+                      value={newWorkflow.trigger_config.markAsProcessedQuery}
+                      onChange={(e) => setNewWorkflow({
+                        ...newWorkflow,
+                        trigger_config: { ...newWorkflow.trigger_config, markAsProcessedQuery: e.target.value }
+                      })}
+                      placeholder="UPDATE transactions SET status = 'processed' WHERE id = ?" 
+                    />
+                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Use parameter placeholder '?' (SQLite/MySQL/Postgres) or bind variables. The parameter passes the Primary Key column value specified below.</span>
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label">Primary Key Column Name</label>
+                    <input 
+                      type="text" 
+                      className="form-input" 
+                      value={newWorkflow.trigger_config.primaryKey}
+                      onChange={(e) => setNewWorkflow({
+                        ...newWorkflow,
+                        trigger_config: { ...newWorkflow.trigger_config, primaryKey: e.target.value }
+                      })}
+                      placeholder="E.g., id or transaction_id" 
+                    />
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label">Polling Interval (ms)</label>
+                    <input 
+                      type="number" 
+                      className="form-input" 
+                      min={1000}
+                      value={newWorkflow.trigger_config.intervalMs}
+                      onChange={(e) => setNewWorkflow({
+                        ...newWorkflow,
+                        trigger_config: { ...newWorkflow.trigger_config, intervalMs: Number(e.target.value) }
+                      })}
+                      placeholder="5000" 
+                    />
+                  </div>
+                </fieldset>
+              )}
+
+              {newWorkflow.trigger_type === 'timer' && (
+                <fieldset style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '16px', marginBottom: '16px' }}>
+                  <legend style={{ fontSize: '0.8rem', fontWeight: 'bold', color: 'var(--accent-light)', padding: '0 8px' }}>Timer / Calendar Config</legend>
+
+                  <div className="form-group">
+                    <label className="form-label">Timer Mode</label>
+                    <select
+                      className="form-select"
+                      value={newWorkflow.trigger_config.type || 'interval'}
+                      onChange={(e) => setNewWorkflow({
+                        ...newWorkflow,
+                        trigger_config: { ...newWorkflow.trigger_config, type: e.target.value }
+                      })}
+                    >
+                      <option value="interval">Run at regular intervals</option>
+                      <option value="schedule">Run on calendar schedule</option>
+                    </select>
+                  </div>
+
+                  {(newWorkflow.trigger_config.type || 'interval') === 'interval' ? (
+                    <div className="form-group">
+                      <label className="form-label">Run every (Minutes)</label>
+                      <input
+                        type="number"
+                        className="form-input"
+                        min={1}
+                        value={newWorkflow.trigger_config.intervalMins || 5}
+                        onChange={(e) => setNewWorkflow({
+                          ...newWorkflow,
+                          trigger_config: { ...newWorkflow.trigger_config, intervalMins: Number(e.target.value) }
+                        })}
+                        placeholder="5"
+                      />
+                    </div>
+                  ) : (
+                    <>
+                      <div className="form-group">
+                        <label className="form-label">Frequency</label>
+                        <select
+                          className="form-select"
+                          value={newWorkflow.trigger_config.repeated || 'daily'}
+                          onChange={(e) => setNewWorkflow({
+                            ...newWorkflow,
+                            trigger_config: { ...newWorkflow.trigger_config, repeated: e.target.value }
+                          })}
+                        >
+                          <option value="daily">Daily</option>
+                          <option value="weekly">Weekly</option>
+                          <option value="monthly">Monthly</option>
+                        </select>
+                      </div>
+
+                      <div className="form-group">
+                        <label className="form-label">Scheduled Time (24h HH:MM format)</label>
+                        <input
+                          type="text"
+                          className="form-input"
+                          value={newWorkflow.trigger_config.time || '12:00'}
+                          onChange={(e) => setNewWorkflow({
+                            ...newWorkflow,
+                            trigger_config: { ...newWorkflow.trigger_config, time: e.target.value }
+                          })}
+                          placeholder="12:00"
+                        />
+                      </div>
+
+                      {newWorkflow.trigger_config.repeated === 'weekly' && (
+                        <div className="form-group">
+                          <label className="form-label">Day of Week (0-6, Sunday=0)</label>
+                          <input
+                            type="number"
+                            className="form-input"
+                            min={0}
+                            max={6}
+                            value={newWorkflow.trigger_config.dayOfWeek || 0}
+                            onChange={(e) => setNewWorkflow({
+                              ...newWorkflow,
+                              trigger_config: { ...newWorkflow.trigger_config, dayOfWeek: Number(e.target.value) }
+                            })}
+                          />
+                        </div>
+                      )}
+
+                      {newWorkflow.trigger_config.repeated === 'monthly' && (
+                        <div className="form-group">
+                          <label className="form-label">Day of Month (1-31)</label>
+                          <input
+                            type="number"
+                            className="form-input"
+                            min={1}
+                            max={31}
+                            value={newWorkflow.trigger_config.dayOfMonth || 1}
+                            onChange={(e) => setNewWorkflow({
+                              ...newWorkflow,
+                              trigger_config: { ...newWorkflow.trigger_config, dayOfMonth: Number(e.target.value) }
+                            })}
+                          />
+                        </div>
+                      )}
+                    </>
+                  )}
+                </fieldset>
+              )}
+
+              <div className="form-group">
+                <label className="form-label">API Custom URL Alias (Optional)</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={newWorkflow.alias || ''}
+                  onChange={(e) => setNewWorkflow({ ...newWorkflow, alias: e.target.value })}
+                  placeholder="E.g., process-leads"
+                />
+                <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Allows calling this workflow using <code>/api/workflows/alias/{"{alias}"}</code> instead of ID</span>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Authorization Token (Optional)</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={newWorkflow.auth_token || ''}
+                  onChange={(e) => setNewWorkflow({ ...newWorkflow, auth_token: e.target.value })}
+                  placeholder="E.g., custom_token_xyz"
+                />
+                <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>If set, external trigger requests must provide this in the Authorization header or ?token query parameter</span>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Expected Input Variables Schema (JSON Template)</label>
+                <textarea
+                  className="form-textarea"
+                  style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}
+                  rows={4}
+                  value={newWorkflow.input_schema || ''}
+                  onChange={(e) => setNewWorkflow({ ...newWorkflow, input_schema: e.target.value })}
+                  placeholder='{
+  "leadSource": { "type": "string", "default": "api" },
+  "minConfidence": { "type": "number", "default": 0.8 }
+}'
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Expected Result Schema (JSON Template)</label>
+                <textarea
+                  className="form-textarea"
+                  style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}
+                  rows={3}
+                  value={newWorkflow.result_schema || ''}
+                  onChange={(e) => setNewWorkflow({ ...newWorkflow, result_schema: e.target.value })}
+                  placeholder='{
+  "success": { "type": "boolean" },
+  "processedCount": { "type": "number" }
+}'
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '24px' }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setShowWorkflowModal(false)}>Cancel</button>
+                <button type="submit" className="btn btn-primary">Create Workflow</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* Custom Confirmation Modal */}
+      {confirmDialog && confirmDialog.isOpen && (
+        <div className="modal-overlay" style={{ zIndex: 1500 }}>
+          <div className="modal-content glass" style={{ maxWidth: '360px', padding: '20px' }}>
+            <div className="modal-header" style={{ marginBottom: '12px' }}>
+              <h2 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-main)' }}>{confirmDialog.title}</h2>
+              <button 
+                onClick={() => setConfirmDialog(null)}
+                style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: '1.5', marginBottom: '20px' }}>
+              {confirmDialog.message}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button 
+                type="button" 
+                className="btn btn-secondary" 
+                onClick={() => setConfirmDialog(null)}
+                style={{ padding: '6px 12px', fontSize: '0.75rem' }}
+              >
+                {confirmDialog.cancelText || 'Cancel'}
+              </button>
+              <button 
+                type="button" 
+                className="btn btn-danger" 
+                onClick={() => {
+                  confirmDialog.onConfirm();
+                  setConfirmDialog(null);
+                }}
+                style={{ padding: '6px 12px', fontSize: '0.75rem' }}
+              >
+                {confirmDialog.confirmText || 'Confirm'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Workflow Configuration View Modal */}
+      {showWorkflowConfigModal && editingConfigWf && (
+        <div className="modal-overlay" style={{ zIndex: 1400 }}>
+          <div className="modal-content glass" style={{ maxWidth: '600px', padding: '24px' }}>
+            <form onSubmit={handleSaveWorkflowConfig}>
+              <div className="modal-header" style={{ marginBottom: '16px', borderBottom: '1px solid var(--border-color)', paddingBottom: '12px' }}>
+                <div>
+                  <h2 style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--text-main)' }}>{showWorkflowConfigModal.name} Settings</h2>
+                  <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '4px' }}>View and edit workflow properties, schemas, and endpoints</p>
+                </div>
+                <button 
+                  type="button"
+                  onClick={() => { setShowWorkflowConfigModal(null); setEditingConfigWf(null); }}
+                  style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
+                >
+                  <X size={20} />
+                </button>
+              </div>
+              
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', maxHeight: '60vh', overflowY: 'auto', paddingRight: '8px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label">Workflow Name</label>
+                    <input 
+                      type="text" 
+                      className="form-input" 
+                      value={editingConfigWf.name || ''} 
+                      onChange={(e) => setEditingConfigWf({ ...editingConfigWf, name: e.target.value })}
+                      required
+                    />
+                  </div>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label">Trigger Type</label>
+                    <select 
+                      className="form-select" 
+                      value={editingConfigWf.trigger_type || 'manual'} 
+                      onChange={(e) => setEditingConfigWf({ ...editingConfigWf, trigger_type: e.target.value })}
+                    >
+                      <option value="manual">Manual Trigger</option>
+                      <option value="webhook">Webhook Endpoint</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">Description</label>
+                  <textarea 
+                    className="form-textarea" 
+                    rows={2} 
+                    value={editingConfigWf.description || ''} 
+                    onChange={(e) => setEditingConfigWf({ ...editingConfigWf, description: e.target.value })}
+                    placeholder="Provide a detailed workflow summary..."
+                  />
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label">Friendly Invocation Alias</label>
+                    <input 
+                      type="text" 
+                      className="form-input" 
+                      value={editingConfigWf.alias || ''} 
+                      onChange={(e) => setEditingConfigWf({ ...editingConfigWf, alias: e.target.value })}
+                      placeholder="E.g., process-leads"
+                    />
+                  </div>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label">API Authentication Token</label>
+                    <input 
+                      type="text" 
+                      className="form-input" 
+                      value={editingConfigWf.auth_token || ''} 
+                      onChange={(e) => setEditingConfigWf({ ...editingConfigWf, auth_token: e.target.value })}
+                      placeholder="E.g., custom_token_xyz"
+                    />
+                  </div>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">Input Variables Schema (JSON template)</label>
+                  <textarea 
+                    className="form-textarea" 
+                    style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}
+                    rows={3} 
+                    value={editingConfigWf.input_schema || ''} 
+                    onChange={(e) => setEditingConfigWf({ ...editingConfigWf, input_schema: e.target.value })}
+                    placeholder="{}"
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">Output / Result Schema (JSON template)</label>
+                  <textarea 
+                    className="form-textarea" 
+                    style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}
+                    rows={3} 
+                    value={editingConfigWf.result_schema || ''} 
+                    onChange={(e) => setEditingConfigWf({ ...editingConfigWf, result_schema: e.target.value })}
+                    placeholder="{}"
+                  />
+                </div>
+
+                {/* Dynamic workspace guidance section */}
+                <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '16px', marginTop: '8px' }}>
+                  <span style={{ display: 'block', fontSize: '0.8rem', fontWeight: 'bold', color: 'var(--text-main)', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.03em' }}>Workspace Invocation Guide</span>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '0.78rem' }}>
+                    {editingConfigWf.trigger_type === 'webhook' && (
+                      <div>
+                        <span style={{ display: 'block', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '4px' }}>POST Webhook Trigger URL:</span>
+                        <code className="glass" style={{ display: 'block', padding: '6px 10px', borderRadius: '4px', fontFamily: 'var(--font-mono)', fontSize: '0.7rem', color: 'var(--accent-light)', wordBreak: 'break-all' }}>
+                          {window.location.origin}/api/workflows/{editingConfigWf.id}/webhook
+                        </code>
+                      </div>
+                    )}
+
+                    {editingConfigWf.alias && (
+                      <div>
+                        <span style={{ display: 'block', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '4px' }}>Alias Trigger URL:</span>
+                        <code className="glass" style={{ display: 'block', padding: '6px 10px', borderRadius: '4px', fontFamily: 'var(--font-mono)', fontSize: '0.7rem', color: 'var(--accent-light)', wordBreak: 'break-all' }}>
+                          {window.location.origin}/api/workflows/alias/{editingConfigWf.alias}
+                        </code>
+                      </div>
+                    )}
+
+                    <div>
+                      <span style={{ display: 'block', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '4px' }}>Expected Input Schema & Global Data:</span>
+                      {activeProject.expected_input ? (
+                        <pre className="glass" style={{ padding: '8px', borderRadius: '4px', fontSize: '0.7rem', fontFamily: 'var(--font-mono)', margin: 0, overflowX: 'auto', whiteSpace: 'pre-wrap' }}>
+                          {activeProject.expected_input}
+                        </pre>
+                      ) : (
+                        <span style={{ fontStyle: 'italic', color: 'var(--text-dark)' }}>No expected input schema defined.</span>
+                      )}
+                      <span style={{ display: 'block', fontSize: '0.68rem', color: 'var(--text-dark)', marginTop: '4px' }}>
+                        💡 reference fields in steps using <code>{"{{projectInput.key}}"}</code>.
+                      </span>
+                    </div>
+
+                    <div>
+                      <span style={{ display: 'block', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '4px' }}>Expected Output Schema:</span>
+                      {activeProject.expected_output ? (
+                        <pre className="glass" style={{ padding: '8px', borderRadius: '4px', fontSize: '0.7rem', fontFamily: 'var(--font-mono)', margin: 0, overflowX: 'auto', whiteSpace: 'pre-wrap' }}>
+                          {activeProject.expected_output}
+                        </pre>
+                      ) : (
+                        <span style={{ fontStyle: 'italic', color: 'var(--text-dark)' }}>No expected output schema defined.</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '24px', borderTop: '1px solid var(--border-color)', paddingTop: '16px' }}>
+                <button type="button" className="btn btn-secondary" onClick={() => { setShowWorkflowConfigModal(null); setEditingConfigWf(null); }}>Cancel</button>
+                <button 
+                  type="button" 
+                  className="btn btn-secondary" 
+                  onClick={() => {
+                    setShowWorkflowConfigModal(null);
+                    setEditingConfigWf(null);
+                    handleSelectWorkflow(showWorkflowConfigModal);
+                  }}
+                >
+                  Open in Designer
+                </button>
+                <button type="submit" className="btn btn-primary">Save Settings</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Save Version Choice Modal */}
+      {showSaveVersionModal && activeWorkflow && (
+        <div className="modal-overlay" style={{ zIndex: 1600 }}>
+          <div className="modal-content glass" style={{ maxWidth: '420px', padding: '24px' }}>
+            <div className="modal-header" style={{ marginBottom: '12px' }}>
+              <h2 style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-main)' }}>Save Workflow Version</h2>
+              <button 
+                onClick={() => { setShowSaveVersionModal(false); setPostSaveAction(null); }}
+                style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            
+            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: '1.5', marginBottom: '24px' }}>
+              Would you like to increment the workflow version (creates a historical snapshot) or save directly to the current version ({activeWorkflow.version || 1})?
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <button 
+                className="btn btn-primary" 
+                onClick={() => executeSaveCanvas(true)}
+                style={{ justifyContent: 'center' }}
+              >
+                Create New Version (v{(activeWorkflow.version || 1) + 1})
+              </button>
+              <button 
+                className="btn btn-secondary" 
+                onClick={() => executeSaveCanvas(false)}
+                style={{ justifyContent: 'center' }}
+              >
+                Overwrite Current Version (v{activeWorkflow.version || 1})
+              </button>
+              <button 
+                className="btn btn-secondary" 
+                onClick={() => { setShowSaveVersionModal(false); setPostSaveAction(null); }}
+                style={{ justifyContent: 'center', border: 'none', background: 'transparent', color: 'var(--text-muted)' }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Unsaved Changes Run Warning Modal */}
+      {showRunWarningModal && (
+        <div className="modal-overlay" style={{ zIndex: 1600 }}>
+          <div className="modal-content glass" style={{ maxWidth: '420px', padding: '24px' }}>
+            <div className="modal-header" style={{ marginBottom: '12px' }}>
+              <h2 style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--warning)' }}>Unsaved Designer Changes</h2>
+              <button 
+                onClick={() => setShowRunWarningModal(false)}
+                style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            
+            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: '1.5', marginBottom: '24px' }}>
+              You have modified the steps or connections on the canvas. Running now will execute the last saved state in the database.
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <button 
+                className="btn btn-primary" 
+                onClick={() => {
+                  setShowRunWarningModal(false);
+                  setPostSaveAction(() => executeRunFlow());
+                  saveCanvas();
+                }}
+                style={{ justifyContent: 'center' }}
+              >
+                Save Changes & Run
+              </button>
+              <button 
+                className="btn btn-secondary" 
+                onClick={() => {
+                  setShowRunWarningModal(false);
+                  executeRunFlow();
+                }}
+                style={{ justifyContent: 'center' }}
+              >
+                Run Last Saved Layout
+              </button>
+              <button 
+                className="btn btn-secondary" 
+                onClick={() => setShowRunWarningModal(false)}
+                style={{ justifyContent: 'center', border: 'none', background: 'transparent', color: 'var(--text-muted)' }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Toast Notification Center */}
+      <div style={{ 
+        position: 'fixed', 
+        bottom: '20px', 
+        right: '20px', 
+        display: 'flex', 
+        flexDirection: 'column', 
+        gap: '8px', 
+        zIndex: 2000 
+      }}>
+        {toasts.map(t => (
+          <div 
+            key={t.id} 
+            className="glass" 
+            style={{ 
+              padding: '10px 16px', 
+              borderRadius: '8px', 
+              display: 'flex', 
+              alignItems: 'center', 
+              gap: '10px', 
+              minWidth: '260px',
+              maxWidth: '360px',
+              boxShadow: 'var(--shadow-lg)',
+              borderLeft: `4px solid ${t.type === 'success' ? 'var(--success)' : t.type === 'error' ? 'var(--danger)' : 'var(--accent)'}`,
+              animation: 'slide-in 0.2s cubic-bezier(0, 0, 0.2, 1)',
+              background: 'rgba(18, 22, 32, 0.9)'
+            }}
+          >
+            {t.type === 'success' && <CheckCircle size={16} color="var(--success)" />}
+            {t.type === 'error' && <AlertCircle size={16} color="var(--danger)" />}
+            {t.type === 'info' && <Settings size={16} color="var(--accent-light)" />}
+            <span style={{ fontSize: '0.8rem', fontWeight: 500, color: 'var(--text-main)', flex: 1 }}>{t.message}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// Add simple CSS helper for inline close button
+const X = ({ size, ...props }: any) => (
+  <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+);

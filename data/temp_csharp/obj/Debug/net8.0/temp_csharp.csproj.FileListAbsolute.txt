@@ -1,0 +1,4 @@
+D:\Projects\workflow\data\temp_csharp\obj\Debug\net8.0\temp_csharp.GeneratedMSBuildEditorConfig.editorconfig
+D:\Projects\workflow\data\temp_csharp\obj\Debug\net8.0\temp_csharp.AssemblyInfoInputs.cache
+D:\Projects\workflow\data\temp_csharp\obj\Debug\net8.0\temp_csharp.AssemblyInfo.cs
+D:\Projects\workflow\data\temp_csharp\obj\Debug\net8.0\temp_csharp.csproj.CoreCompileInputs.cache
