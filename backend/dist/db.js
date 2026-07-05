@@ -197,6 +197,7 @@ async function initDb() {
       result_schema TEXT,
       auth_token TEXT,
       alias VARCHAR(255),
+      settings TEXT,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
@@ -298,6 +299,7 @@ async function initDb() {
     await runMigration('ALTER TABLE workflows ADD COLUMN version INT DEFAULT 1;');
     await runMigration('ALTER TABLE workflows ADD COLUMN auth_token TEXT;');
     await runMigration('ALTER TABLE workflows ADD COLUMN alias VARCHAR(255);');
+    await runMigration('ALTER TABLE workflows ADD COLUMN settings TEXT;');
     await runMigration('ALTER TABLE workflow_runs ADD COLUMN workflow_version INT DEFAULT 1;');
     await runMigration('ALTER TABLE workflow_runs ADD COLUMN run_version INT DEFAULT 1;');
     await runMigration('ALTER TABLE workflow_runs ADD COLUMN correlation_id VARCHAR(255);');

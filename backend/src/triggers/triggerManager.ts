@@ -25,7 +25,7 @@ export async function initAllTriggers() {
         nodes: JSON.parse(w.nodes),
         edges: JSON.parse(w.edges)
       };
-      await registerWatcher(parsed);
+      await registerWatcher(parsed, true);
     }
     console.log(`Initialized triggers for ${activeWorkflows.length} active workflows.`);
   } catch (error) {
@@ -36,7 +36,7 @@ export async function initAllTriggers() {
 /**
  * Register a watcher/trigger for an active workflow
  */
-export async function registerWatcher(workflow: any) {
+export async function registerWatcher(workflow: any, isInitialStartup: boolean = false) {
   const { id, trigger_type, trigger_config } = workflow;
 
   // Unregister first if one exists
@@ -162,6 +162,16 @@ export async function registerWatcher(workflow: any) {
   else if (trigger_type === 'timer') {
     const { type, intervalMins, repeated, time, dayOfWeek, dayOfMonth } = trigger_config;
     console.log(`Registering timer trigger for workflow ${id} (type: ${type})`);
+
+    // Trigger run immediately if this registration is NOT during server startup
+    if (!isInitialStartup) {
+      try {
+        console.log(`Triggering workflow ${id} immediately on start`);
+        await triggerWorkflow(id, { triggeredBy: 'timer_start', timestamp: new Date().toISOString() });
+      } catch (err: any) {
+        console.error(`Failed to run immediate workflow trigger ${id}:`, err.message);
+      }
+    }
 
     if (type === 'interval') {
       const mins = Math.max(Number(intervalMins) || 1, 1);

@@ -402,6 +402,7 @@ async function processJob(job: any) {
         'UPDATE workflow_runs SET status = ?, completed_at = CURRENT_TIMESTAMP WHERE id = ?',
         ['failed', run_id]
       );
+      await sendWorkflowFailureEmails(workflow_id, run_id, result.errorMessage);
       return;
     }
   }
@@ -471,5 +472,58 @@ async function processJob(job: any) {
       );
       console.log(`Workflow run ${run_id} completed successfully.`);
     }
+  }
+}
+
+/**
+ * Sends a simulated failure email to list of configured failure email addresses
+ */
+async function sendWorkflowFailureEmails(workflowId: string, runId: string, errorDetails?: string) {
+  try {
+    const db = getDb();
+    const workflow = await db.get('SELECT name, settings FROM workflows WHERE id = ?', [workflowId]);
+    if (!workflow) return;
+
+    const settings = workflow.settings ? JSON.parse(workflow.settings) : {};
+    const failureEmails = settings.failureEmails;
+    if (!failureEmails) return;
+
+    const emails = typeof failureEmails === 'string'
+      ? failureEmails.split(',').map((email: string) => email.trim()).filter((email: string) => email.length > 0)
+      : Array.isArray(failureEmails) ? failureEmails : [];
+
+    if (emails.length === 0) return;
+
+    const subject = `⚠️ [ALERT] FlowOrchestra Workflow Failed: ${workflow.name}`;
+    const body = `
+========================================================================
+🚨 FLOWORCHESTRA WORKFLOW FAILURE ALERT
+========================================================================
+Workflow Name:  ${workflow.name}
+Workflow ID:    ${workflowId}
+Run ID:         ${runId}
+Timestamp:      ${new Date().toISOString()}
+Status:         FAILED
+
+Error Details:
+------------------------------------------------------------------------
+${errorDetails || 'No detailed error message provided.'}
+------------------------------------------------------------------------
+
+Please check the FlowOrchestra Dashboard for step-by-step logs:
+http://localhost:3000
+
+========================================================================
+    `.trim();
+
+    console.log('\n===================================================');
+    console.log('            SIMULATED EMAIL SENDER ACTIVE          ');
+    console.log('===================================================');
+    console.log(`To:       ${emails.join(', ')}`);
+    console.log(`Subject:  ${subject}`);
+    console.log(`Body:\n${body}`);
+    console.log('===================================================\n');
+  } catch (err: any) {
+    console.error('Failed to send workflow failure emails:', err.message);
   }
 }

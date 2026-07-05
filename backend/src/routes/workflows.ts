@@ -14,6 +14,7 @@ router.get('/', async (req, res) => {
     res.json(workflows.map(w => ({
       ...w,
       trigger_config: w.trigger_config ? JSON.parse(w.trigger_config) : {},
+      settings: w.settings ? JSON.parse(w.settings) : {},
       nodes: JSON.parse(w.nodes),
       edges: JSON.parse(w.edges)
     })));
@@ -33,6 +34,7 @@ router.get('/project/:projectId', async (req, res) => {
     res.json(workflows.map(w => ({
       ...w,
       trigger_config: w.trigger_config ? JSON.parse(w.trigger_config) : {},
+      settings: w.settings ? JSON.parse(w.settings) : {},
       nodes: JSON.parse(w.nodes),
       edges: JSON.parse(w.edges)
     })));
@@ -52,6 +54,7 @@ router.get('/:id', async (req, res) => {
     res.json({
       ...w,
       trigger_config: w.trigger_config ? JSON.parse(w.trigger_config) : {},
+      settings: w.settings ? JSON.parse(w.settings) : {},
       nodes: JSON.parse(w.nodes),
       edges: JSON.parse(w.edges)
     });
@@ -63,7 +66,7 @@ router.get('/:id', async (req, res) => {
 // CREATE workflow
 router.post('/', async (req, res) => {
   try {
-    const { project_id, name, description, trigger_type, trigger_config, input_schema, result_schema, alias, auth_token } = req.body;
+    const { project_id, name, description, trigger_type, trigger_config, input_schema, result_schema, alias, auth_token, settings } = req.body;
     if (!project_id || !name || !trigger_type) {
       return res.status(400).json({ error: 'Missing required fields: project_id, name, trigger_type' });
     }
@@ -71,8 +74,8 @@ router.post('/', async (req, res) => {
     const id = uuidv4();
     const db = getDb();
     await db.run(
-      `INSERT INTO workflows (id, project_id, name, description, trigger_type, trigger_config, nodes, edges, active, version, input_schema, result_schema, alias, auth_token, created_at, updated_at) 
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+      `INSERT INTO workflows (id, project_id, name, description, trigger_type, trigger_config, nodes, edges, active, version, input_schema, result_schema, alias, auth_token, settings, created_at, updated_at) 
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
       [
         id,
         project_id,
@@ -87,7 +90,8 @@ router.post('/', async (req, res) => {
         input_schema || '',
         result_schema || '',
         alias || null,
-        auth_token || null
+        auth_token || null,
+        JSON.stringify(settings || {})
       ]
     );
 
@@ -102,6 +106,7 @@ router.post('/', async (req, res) => {
     res.status(201).json({
       ...workflow,
       trigger_config: workflow.trigger_config ? JSON.parse(workflow.trigger_config) : {},
+      settings: workflow.settings ? JSON.parse(workflow.settings) : {},
       nodes: JSON.parse(workflow.nodes),
       edges: JSON.parse(workflow.edges)
     });
@@ -113,7 +118,7 @@ router.post('/', async (req, res) => {
 // UPDATE workflow
 router.put('/:id', async (req, res) => {
   try {
-    const { name, description, trigger_type, trigger_config, nodes, edges, input_schema, result_schema, alias, auth_token, createNewVersion } = req.body;
+    const { name, description, trigger_type, trigger_config, nodes, edges, input_schema, result_schema, alias, auth_token, settings, createNewVersion } = req.body;
     const db = getDb();
 
     // Check if workflow exists
@@ -128,7 +133,7 @@ router.put('/:id', async (req, res) => {
     await db.run(
       `UPDATE workflows 
        SET name = ?, description = ?, trigger_type = ?, trigger_config = ?, nodes = ?, edges = ?, 
-           input_schema = ?, result_schema = ?, alias = ?, auth_token = ?, version = ?, updated_at = CURRENT_TIMESTAMP
+           input_schema = ?, result_schema = ?, alias = ?, auth_token = ?, settings = ?, version = ?, updated_at = CURRENT_TIMESTAMP
        WHERE id = ?`,
       [
         name || existing.name,
@@ -141,6 +146,7 @@ router.put('/:id', async (req, res) => {
         result_schema !== undefined ? result_schema : existing.result_schema,
         alias !== undefined ? alias : existing.alias,
         auth_token !== undefined ? auth_token : existing.auth_token,
+        settings ? JSON.stringify(settings) : existing.settings,
         nextVersion,
         req.params.id
       ]
@@ -195,6 +201,7 @@ router.put('/:id', async (req, res) => {
     res.json({
       ...workflow,
       trigger_config: workflow.trigger_config ? JSON.parse(workflow.trigger_config) : {},
+      settings: workflow.settings ? JSON.parse(workflow.settings) : {},
       nodes: JSON.parse(workflow.nodes),
       edges: JSON.parse(workflow.edges)
     });
@@ -326,8 +333,8 @@ router.post('/:id/duplicate', async (req, res) => {
 
     const id = uuidv4();
     await db.run(
-      `INSERT INTO workflows (id, project_id, name, description, trigger_type, trigger_config, nodes, edges, active) 
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO workflows (id, project_id, name, description, trigger_type, trigger_config, nodes, edges, active, settings) 
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         existing.project_id,
@@ -337,7 +344,8 @@ router.post('/:id/duplicate', async (req, res) => {
         existing.trigger_config,
         existing.nodes,
         existing.edges,
-        0 // inactive by default
+        0, // inactive by default
+        existing.settings
       ]
     );
 
@@ -345,6 +353,7 @@ router.post('/:id/duplicate', async (req, res) => {
     res.status(201).json({
       ...duplicated,
       trigger_config: duplicated.trigger_config ? JSON.parse(duplicated.trigger_config) : {},
+      settings: duplicated.settings ? JSON.parse(duplicated.settings) : {},
       nodes: JSON.parse(duplicated.nodes),
       edges: JSON.parse(duplicated.edges)
     });

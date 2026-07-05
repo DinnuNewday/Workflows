@@ -23,7 +23,7 @@ const nodeTypes = {
   customNode: CustomNode
 };
 
-type Page = 'projects' | 'workflows' | 'editor' | 'runs' | 'inspector';
+type Page = 'projects' | 'workflows' | 'editor' | 'runs' | 'inspector' | 'workflow_settings';
 
 export default function App() {
   // Navigation State
@@ -518,7 +518,7 @@ export default function App() {
     e.preventDefault();
     if (!editingConfigWf) return;
     try {
-      await axios.put(`/api/workflows/${editingConfigWf.id}`, {
+      const response = await axios.put(`/api/workflows/${editingConfigWf.id}`, {
         name: editingConfigWf.name,
         description: editingConfigWf.description,
         trigger_type: editingConfigWf.trigger_type,
@@ -526,13 +526,23 @@ export default function App() {
         input_schema: editingConfigWf.input_schema,
         result_schema: editingConfigWf.result_schema,
         alias: editingConfigWf.alias,
-        auth_token: editingConfigWf.auth_token
+        auth_token: editingConfigWf.auth_token,
+        settings: editingConfigWf.settings
       });
       showToast('Workflow configuration updated successfully!', 'success');
+      
+      const updatedWf = response.data;
+      if (activeWorkflow && activeWorkflow.id === editingConfigWf.id) {
+        setActiveWorkflow(updatedWf);
+      }
+
       setShowWorkflowConfigModal(null);
       setEditingConfigWf(null);
       if (activeProject) {
         fetchWorkflows(activeProject.id);
+      }
+      if (page === 'workflow_settings') {
+        setPage('editor');
       }
     } catch (err: any) {
       console.error('Error saving workflow config:', err);
@@ -1044,36 +1054,70 @@ export default function App() {
                   borderLeft: sidebarCollapsed ? 'none' : '1px solid rgba(255,255,255,0.05)', 
                   marginLeft: sidebarCollapsed ? '0' : '18px' 
                 }}>
-                  {workflows.map((w) => (
-                    <div
-                      key={w.id}
-                      className={`nav-item ${activeWorkflow?.id === w.id ? 'active' : ''}`}
-                      style={{ 
-                        padding: '6px 10px', 
-                        fontSize: '0.8rem', 
-                        borderRadius: '6px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: sidebarCollapsed ? 'center' : 'flex-start',
-                        gap: '8px'
-                      }}
-                      onClick={() => handleSelectWorkflow(w)}
-                      title={sidebarCollapsed ? `Workflow: ${w.name}` : undefined}
-                    >
-                      <div style={{ 
-                        width: '6px', 
-                        height: '6px', 
-                        borderRadius: '50%', 
-                        background: w.active === 1 ? 'var(--success)' : 'var(--text-dark)',
-                        flexShrink: 0
-                      }} />
-                      {!sidebarCollapsed && (
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
-                          {w.name}
-                        </span>
-                      )}
-                    </div>
-                  ))}
+                  {workflows.map((w) => {
+                    const isSelected = activeWorkflow?.id === w.id;
+                    return (
+                      <div key={w.id} style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                        <div
+                          className={`nav-item ${isSelected && page !== 'runs' && page !== 'workflow_settings' ? 'active' : ''}`}
+                          style={{ 
+                            padding: '6px 10px', 
+                            fontSize: '0.8rem', 
+                            borderRadius: '6px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: sidebarCollapsed ? 'center' : 'flex-start',
+                            gap: '8px'
+                          }}
+                          onClick={() => handleSelectWorkflow(w)}
+                          title={sidebarCollapsed ? `Workflow: ${w.name}` : undefined}
+                        >
+                          <div style={{ 
+                            width: '6px', 
+                            height: '6px', 
+                            borderRadius: '50%', 
+                            background: w.active === 1 ? 'var(--success)' : 'var(--text-dark)',
+                            flexShrink: 0
+                          }} />
+                          {!sidebarCollapsed && (
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
+                              {w.name}
+                            </span>
+                          )}
+                        </div>
+                        
+                        {/* Nested Sub-navigation options if active */}
+                        {isSelected && !sidebarCollapsed && (
+                          <div style={{ paddingLeft: '14px', display: 'flex', flexDirection: 'column', gap: '2px', borderLeft: '1px solid rgba(255,255,255,0.05)', marginLeft: '12px', marginTop: '2px', marginBottom: '6px' }}>
+                            <div 
+                              className={`nav-item ${page === 'editor' ? 'active' : ''}`} 
+                              style={{ padding: '4px 8px', fontSize: '0.75rem', borderRadius: '4px', display: 'flex', alignItems: 'center', gap: '8px' }}
+                              onClick={() => setPage('editor')}
+                            >
+                              <Play size={12} />
+                              <span>Canvas Designer</span>
+                            </div>
+                            <div 
+                              className={`nav-item ${page === 'runs' ? 'active' : ''}`} 
+                              style={{ padding: '4px 8px', fontSize: '0.75rem', borderRadius: '4px', display: 'flex', alignItems: 'center', gap: '8px' }}
+                              onClick={() => { fetchRuns(w.id); setPage('runs'); }}
+                            >
+                              <History size={12} />
+                              <span>Runs History</span>
+                            </div>
+                            <div 
+                              className={`nav-item ${page === 'workflow_settings' ? 'active' : ''}`} 
+                              style={{ padding: '4px 8px', fontSize: '0.75rem', borderRadius: '4px', display: 'flex', alignItems: 'center', gap: '8px' }}
+                              onClick={() => { setEditingConfigWf({ ...w }); setPage('workflow_settings'); }}
+                            >
+                              <Settings size={12} />
+                              <span>Settings</span>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                   {workflows.length === 0 && !sidebarCollapsed && (
                     <span style={{ fontSize: '0.75rem', color: 'var(--text-dark)', padding: '6px 10px', fontStyle: 'italic' }}>
                       No workflows
@@ -1332,11 +1376,17 @@ export default function App() {
                             <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
                               <button 
                                 className={`badge ${w.active === 1 ? 'badge-completed' : 'badge-failed'}`}
-                                style={{ border: 'none', cursor: 'pointer', padding: '4px 10px' }}
+                                style={{ border: 'none', cursor: 'pointer', padding: '4px 12px', minWidth: '65px', textAlign: 'center' }}
                                 onClick={(e) => handleToggleActiveWorkflow(w, e)}
-                                title="Click to toggle trigger watchers"
+                                title={
+                                  w.trigger_type === 'timer'
+                                    ? (w.active === 1 ? "Stop Workflow triggers" : "Start Workflow triggers")
+                                    : (w.active === 1 ? "Deactivate Workflow" : "Activate Workflow")
+                                }
                               >
-                                {w.active === 1 ? 'Active' : 'Inactive'}
+                                {w.trigger_type === 'timer'
+                                  ? (w.active === 1 ? 'Started' : 'Stopped')
+                                  : (w.active === 1 ? 'Active' : 'Inactive')}
                               </button>
                               
                               <div style={{ display: 'flex', gap: '6px' }}>
@@ -1352,7 +1402,7 @@ export default function App() {
                                 <button 
                                   className="btn btn-secondary" 
                                   style={{ padding: '6px 10px', fontSize: '0.75rem', display: 'flex', gap: '4px', height: '32px', alignItems: 'center' }}
-                                  onClick={(e) => { e.stopPropagation(); setShowWorkflowConfigModal(w); setEditingConfigWf({ ...w }); }}
+                                  onClick={(e) => { e.stopPropagation(); setActiveWorkflow(w); setEditingConfigWf({ ...w }); setPage('workflow_settings'); }}
                                   title="Configurations settings"
                                 >
                                   <Settings size={13} />
@@ -1538,6 +1588,19 @@ export default function App() {
                   >
                     {isLocked ? <Lock size={14} /> : <Unlock size={14} />}
                     <span>{isLocked ? 'Locked' : 'Lock'}</span>
+                  </button>
+
+                  <button 
+                    className="btn btn-secondary" 
+                    onClick={() => {
+                      setEditingConfigWf({ ...activeWorkflow });
+                      setPage('workflow_settings');
+                    }}
+                    style={{ padding: '6px 10px' }}
+                    title="Workflow Configuration Settings"
+                  >
+                    <Settings size={14} />
+                    <span>Settings</span>
                   </button>
 
                   <button 
@@ -2402,6 +2465,425 @@ export default function App() {
               </div>
             )}
 
+          </div>
+        )}
+
+        {page === 'workflow_settings' && activeWorkflow && editingConfigWf && (
+          <div style={{ display: 'flex', flexDirection: 'column', flex: 1, overflowY: 'auto' }}>
+            <div className="top-header">
+              <div className="page-title-area" style={{ flexDirection: 'row', alignItems: 'center', gap: '12px' }}>
+                <button className="btn btn-secondary" style={{ padding: '8px' }} onClick={() => setPage('editor')}>
+                  <ArrowLeft size={16} />
+                </button>
+                <div>
+                  <h1 className="page-title">Workflow Settings</h1>
+                  <span className="page-subtitle">Configure parameters, failure emails, and variables schema for <strong>{activeWorkflow.name}</strong></span>
+                </div>
+              </div>
+            </div>
+
+            <div style={{ padding: '30px', flex: 1 }}>
+              <form onSubmit={handleSaveWorkflowConfig}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '30px', marginBottom: '24px' }}>
+                  {/* Left Column: Properties & Endpoints */}
+                  <div className="glass" style={{ padding: '24px', borderRadius: '12px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                    <h2 style={{ fontSize: '1rem', fontWeight: 700, borderBottom: '1px solid var(--border-color)', paddingBottom: '10px', margin: 0 }}>General Configurations</h2>
+                    
+                    <div className="form-group">
+                      <label className="form-label">Workflow Name</label>
+                      <input 
+                        type="text" 
+                        className="form-input" 
+                        required
+                        value={editingConfigWf.name || ''} 
+                        onChange={(e) => setEditingConfigWf({ ...editingConfigWf, name: e.target.value })}
+                        placeholder="E.g., Synced Lead Pipeline"
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Trigger Event Type</label>
+                      <select 
+                        className="form-select" 
+                        value={editingConfigWf.trigger_type || 'manual'} 
+                        onChange={(e) => setEditingConfigWf({ 
+                          ...editingConfigWf, 
+                          trigger_type: e.target.value,
+                          // Initialize default trigger_config values if changing type
+                          trigger_config: editingConfigWf.trigger_config || {
+                            folderPath: '',
+                            pattern: '*.*',
+                            dbType: 'sqlite',
+                            connectionString: '',
+                            query: '',
+                            markAsProcessedQuery: '',
+                            primaryKey: '',
+                            intervalMs: 5000,
+                            type: 'interval',
+                            intervalMins: 5,
+                            repeated: 'daily',
+                            time: '12:00',
+                            dayOfWeek: 0,
+                            dayOfMonth: 1,
+                            layoutDirection: 'horizontal'
+                          }
+                        })}
+                      >
+                        <option value="manual">Manual Trigger Only (REST API / UI button)</option>
+                        <option value="webhook">HTTP Webhook Listener (Accepts JSON body POSTs)</option>
+                        <option value="file_watcher">Filesystem Watcher (Fires when file is created)</option>
+                        <option value="db_poller">Database Entry Watcher (Queries target DB table periodically)</option>
+                        <option value="timer">Timer / Scheduler Trigger (Interval or Calendar Schedule)</option>
+                      </select>
+                    </div>
+
+                    {/* Dynamic trigger configurations inputs inside settings page */}
+                    {editingConfigWf.trigger_type === 'file_watcher' && (
+                      <fieldset style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '16px', marginBottom: '16px' }}>
+                        <legend style={{ fontSize: '0.8rem', fontWeight: 'bold', color: 'var(--accent-light)', padding: '0 8px' }}>File Trigger Config</legend>
+                        
+                        <div className="form-group">
+                          <label className="form-label">Watch Directory Path</label>
+                          <input 
+                            type="text" 
+                            className="form-input" 
+                            required
+                            value={editingConfigWf.trigger_config?.folderPath || ''}
+                            onChange={(e) => setEditingConfigWf({
+                              ...editingConfigWf,
+                              trigger_config: { ...editingConfigWf.trigger_config, folderPath: e.target.value }
+                            })}
+                            placeholder="E.g., D:/Projects/workflow/temp_watcher" 
+                          />
+                        </div>
+
+                        <div className="form-group">
+                          <label className="form-label">File Pattern Glob</label>
+                          <input 
+                            type="text" 
+                            className="form-input" 
+                            value={editingConfigWf.trigger_config?.pattern || '*.*'}
+                            onChange={(e) => setEditingConfigWf({
+                              ...editingConfigWf,
+                              trigger_config: { ...editingConfigWf.trigger_config, pattern: e.target.value }
+                            })}
+                            placeholder="E.g., *.json or *.*" 
+                          />
+                        </div>
+                      </fieldset>
+                    )}
+
+                    {editingConfigWf.trigger_type === 'db_poller' && (
+                      <fieldset style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '16px', marginBottom: '16px' }}>
+                        <legend style={{ fontSize: '0.8rem', fontWeight: 'bold', color: 'var(--accent-light)', padding: '0 8px' }}>Database Poller Config</legend>
+
+                        <div className="form-group">
+                          <label className="form-label">Target Database Type</label>
+                          <select 
+                            className="form-select"
+                            value={editingConfigWf.trigger_config?.dbType || 'sqlite'}
+                            onChange={(e) => setEditingConfigWf({
+                              ...editingConfigWf,
+                              trigger_config: { ...editingConfigWf.trigger_config, dbType: e.target.value }
+                            })}
+                          >
+                            <option value="sqlite">SQLite</option>
+                            <option value="postgres">PostgreSQL</option>
+                            <option value="mysql">MySQL</option>
+                            <option value="mssql">MSSQL</option>
+                          </select>
+                        </div>
+
+                        <div className="form-group">
+                          <label className="form-label">Connection String</label>
+                          <input 
+                            type="text" 
+                            className="form-input" 
+                            required
+                            value={editingConfigWf.trigger_config?.connectionString || ''}
+                            onChange={(e) => setEditingConfigWf({
+                              ...editingConfigWf,
+                              trigger_config: { ...editingConfigWf.trigger_config, connectionString: e.target.value }
+                            })}
+                            placeholder="Connection URL or sqlite file path" 
+                          />
+                        </div>
+
+                        <div className="form-group">
+                          <label className="form-label">Polling Query SQL</label>
+                          <textarea 
+                            className="form-textarea" 
+                            rows={2}
+                            required
+                            value={editingConfigWf.trigger_config?.query || ''}
+                            onChange={(e) => setEditingConfigWf({
+                              ...editingConfigWf,
+                              trigger_config: { ...editingConfigWf.trigger_config, query: e.target.value }
+                            })}
+                            placeholder="SELECT * FROM transactions WHERE status = 'pending' LIMIT 5" 
+                          />
+                        </div>
+
+                        <div className="form-group">
+                          <label className="form-label">Mark as Processed SQL Query</label>
+                          <input 
+                            type="text" 
+                            className="form-input" 
+                            value={editingConfigWf.trigger_config?.markAsProcessedQuery || ''}
+                            onChange={(e) => setEditingConfigWf({
+                              ...editingConfigWf,
+                              trigger_config: { ...editingConfigWf.trigger_config, markAsProcessedQuery: e.target.value }
+                            })}
+                            placeholder="UPDATE transactions SET status = 'processed' WHERE id = ?" 
+                          />
+                        </div>
+
+                        <div className="form-group">
+                          <label className="form-label">Primary Key Column Name</label>
+                          <input 
+                            type="text" 
+                            className="form-input" 
+                            value={editingConfigWf.trigger_config?.primaryKey || ''}
+                            onChange={(e) => setEditingConfigWf({
+                              ...editingConfigWf,
+                              trigger_config: { ...editingConfigWf.trigger_config, primaryKey: e.target.value }
+                            })}
+                            placeholder="E.g., id or transaction_id" 
+                          />
+                        </div>
+
+                        <div className="form-group">
+                          <label className="form-label">Polling Interval (ms)</label>
+                          <input 
+                            type="number" 
+                            className="form-input" 
+                            min={1000}
+                            value={editingConfigWf.trigger_config?.intervalMs || 5000}
+                            onChange={(e) => setEditingConfigWf({
+                              ...editingConfigWf,
+                              trigger_config: { ...editingConfigWf.trigger_config, intervalMs: Number(e.target.value) }
+                            })}
+                          />
+                        </div>
+                      </fieldset>
+                    )}
+
+                    {editingConfigWf.trigger_type === 'timer' && (
+                      <fieldset style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '16px', marginBottom: '16px' }}>
+                        <legend style={{ fontSize: '0.8rem', fontWeight: 'bold', color: 'var(--accent-light)', padding: '0 8px' }}>Timer / Calendar Config</legend>
+
+                        <div className="form-group">
+                          <label className="form-label">Timer Mode</label>
+                          <select
+                            className="form-select"
+                            value={editingConfigWf.trigger_config?.type || 'interval'}
+                            onChange={(e) => setEditingConfigWf({
+                              ...editingConfigWf,
+                              trigger_config: { ...editingConfigWf.trigger_config, type: e.target.value }
+                            })}
+                          >
+                            <option value="interval">Run at regular intervals</option>
+                            <option value="schedule">Run on calendar schedule</option>
+                          </select>
+                        </div>
+
+                        {(editingConfigWf.trigger_config?.type || 'interval') === 'interval' ? (
+                          <div className="form-group">
+                            <label className="form-label">Run every (Minutes)</label>
+                            <input
+                              type="number"
+                              className="form-input"
+                              min={1}
+                              value={editingConfigWf.trigger_config?.intervalMins || 5}
+                              onChange={(e) => setEditingConfigWf({
+                                ...editingConfigWf,
+                                trigger_config: { ...editingConfigWf.trigger_config, intervalMins: Number(e.target.value) }
+                              })}
+                            />
+                          </div>
+                        ) : (
+                          <>
+                            <div className="form-group">
+                              <label className="form-label">Frequency</label>
+                              <select
+                                className="form-select"
+                                value={editingConfigWf.trigger_config?.repeated || 'daily'}
+                                onChange={(e) => setEditingConfigWf({
+                                  ...editingConfigWf,
+                                  trigger_config: { ...editingConfigWf.trigger_config, repeated: e.target.value }
+                                })}
+                              >
+                                <option value="daily">Daily</option>
+                                <option value="weekly">Weekly</option>
+                                <option value="monthly">Monthly</option>
+                              </select>
+                            </div>
+
+                            <div className="form-group">
+                              <label className="form-label">Scheduled Time (24h HH:MM format)</label>
+                              <input
+                                type="text"
+                                className="form-input"
+                                value={editingConfigWf.trigger_config?.time || '12:00'}
+                                onChange={(e) => setEditingConfigWf({
+                                  ...editingConfigWf,
+                                  trigger_config: { ...editingConfigWf.trigger_config, time: e.target.value }
+                                })}
+                              />
+                            </div>
+
+                            {editingConfigWf.trigger_config?.repeated === 'weekly' && (
+                              <div className="form-group">
+                                <label className="form-label">Day of Week (0-6, Sunday=0)</label>
+                                <input
+                                  type="number"
+                                  className="form-input"
+                                  min={0}
+                                  max={6}
+                                  value={editingConfigWf.trigger_config?.dayOfWeek || 0}
+                                  onChange={(e) => setEditingConfigWf({
+                                    ...editingConfigWf,
+                                    trigger_config: { ...editingConfigWf.trigger_config, dayOfWeek: Number(e.target.value) }
+                                  })}
+                                />
+                              </div>
+                            )}
+
+                            {editingConfigWf.trigger_config?.repeated === 'monthly' && (
+                              <div className="form-group">
+                                <label className="form-label">Day of Month (1-31)</label>
+                                <input
+                                  type="number"
+                                  className="form-input"
+                                  min={1}
+                                  max={31}
+                                  value={editingConfigWf.trigger_config?.dayOfMonth || 1}
+                                  onChange={(e) => setEditingConfigWf({
+                                    ...editingConfigWf,
+                                    trigger_config: { ...editingConfigWf.trigger_config, dayOfMonth: Number(e.target.value) }
+                                  })}
+                                />
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </fieldset>
+                    )}
+
+                    <div className="form-group">
+                      <label className="form-label">Description</label>
+                      <textarea 
+                        className="form-textarea" 
+                        rows={4} 
+                        value={editingConfigWf.description || ''} 
+                        onChange={(e) => setEditingConfigWf({ ...editingConfigWf, description: e.target.value })}
+                        placeholder="Provide details about what operations this workflow performs..."
+                      />
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                      <div className="form-group">
+                        <label className="form-label">Friendly Invocation Alias</label>
+                        <input 
+                          type="text" 
+                          className="form-input" 
+                          value={editingConfigWf.alias || ''} 
+                          onChange={(e) => setEditingConfigWf({ ...editingConfigWf, alias: e.target.value })}
+                          placeholder="E.g., process-leads"
+                        />
+                      </div>
+                      <div className="form-group">
+                        <label className="form-label">API Authentication Token</label>
+                        <input 
+                          type="text" 
+                          className="form-input" 
+                          value={editingConfigWf.auth_token || ''} 
+                          onChange={(e) => setEditingConfigWf({ ...editingConfigWf, auth_token: e.target.value })}
+                          placeholder="E.g., token_key_xyz"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right Column: Alerts & Schemas */}
+                  <div className="glass" style={{ padding: '24px', borderRadius: '12px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                    <h2 style={{ fontSize: '1rem', fontWeight: 700, borderBottom: '1px solid var(--border-color)', paddingBottom: '10px', margin: 0 }}>Alert Notification Settings</h2>
+
+                    <div className="form-group">
+                      <label className="form-label" style={{ color: 'var(--warning)', fontWeight: 600 }}>Failed Flow Email Notifications</label>
+                      <input 
+                        type="text" 
+                        className="form-input" 
+                        value={editingConfigWf.settings?.failureEmails || ''} 
+                        onChange={(e) => setEditingConfigWf({ 
+                          ...editingConfigWf, 
+                          settings: { ...editingConfigWf.settings, failureEmails: e.target.value } 
+                        })}
+                        placeholder="alerts@company.com, ops@company.com"
+                      />
+                      <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block', marginTop: '6px', lineHeight: 1.4 }}>
+                        💡 Enter one or multiple email addresses separated by commas. If a step fails and terminates the run, a simulated failure alert email will be sent and logged in the backend.
+                      </span>
+                    </div>
+
+                    <h2 style={{ fontSize: '1rem', fontWeight: 700, borderBottom: '1px solid var(--border-color)', paddingBottom: '10px', margin: '8px 0 0 0' }}>Data Schemas</h2>
+
+                    <div className="form-group">
+                      <label className="form-label">Input Variables Schema (JSON Template)</label>
+                      <textarea 
+                        className="form-textarea" 
+                        style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}
+                        rows={3} 
+                        value={editingConfigWf.input_schema || ''} 
+                        onChange={(e) => setEditingConfigWf({ ...editingConfigWf, input_schema: e.target.value })}
+                        placeholder="{}"
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Output Variables Schema (JSON Template)</label>
+                      <textarea 
+                        className="form-textarea" 
+                        style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}
+                        rows={3} 
+                        value={editingConfigWf.result_schema || ''} 
+                        onChange={(e) => setEditingConfigWf({ ...editingConfigWf, result_schema: e.target.value })}
+                        placeholder="{}"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Info and invoker guidance */}
+                <div className="glass" style={{ padding: '20px', borderRadius: '12px', marginBottom: '24px' }}>
+                  <h3 style={{ fontSize: '0.85rem', fontWeight: 700, margin: '0 0 10px 0', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Workflow Invocation Reference</h3>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '0.78rem' }}>
+                    {editingConfigWf.trigger_type === 'webhook' && (
+                      <div>
+                        <span style={{ display: 'block', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '4px' }}>Webhook Trigger Endpoint:</span>
+                        <code style={{ display: 'block', padding: '6px 10px', borderRadius: '4px', background: 'rgba(0,0,0,0.25)', fontFamily: 'var(--font-mono)', fontSize: '0.7rem', color: 'var(--accent-light)' }}>
+                          {window.location.origin}/api/workflows/{editingConfigWf.id}/webhook
+                        </code>
+                      </div>
+                    )}
+
+                    {editingConfigWf.alias && (
+                      <div>
+                        <span style={{ display: 'block', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '4px' }}>Friendly URL Trigger:</span>
+                        <code style={{ display: 'block', padding: '6px 10px', borderRadius: '4px', background: 'rgba(0,0,0,0.25)', fontFamily: 'var(--font-mono)', fontSize: '0.7rem', color: 'var(--accent-light)' }}>
+                          {window.location.origin}/api/workflows/alias/{editingConfigWf.alias}
+                        </code>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', borderTop: '1px solid var(--border-color)', paddingTop: '16px' }}>
+                  <button type="button" className="btn btn-secondary" onClick={() => setPage('editor')}>Back to Designer</button>
+                  <button type="submit" className="btn btn-primary">Save Settings</button>
+                </div>
+              </form>
+            </div>
           </div>
         )}
 
