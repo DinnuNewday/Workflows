@@ -2871,7 +2871,7 @@ export default function App() {
                       <div>
                         <span style={{ display: 'block', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '4px' }}>Friendly URL Trigger:</span>
                         <code style={{ display: 'block', padding: '6px 10px', borderRadius: '4px', background: 'rgba(0,0,0,0.25)', fontFamily: 'var(--font-mono)', fontSize: '0.7rem', color: 'var(--accent-light)' }}>
-                          {window.location.origin}/api/workflows/alias/{editingConfigWf.alias}
+                          {window.location.origin}/api/{activeProject?.name || 'Default'}/{editingConfigWf.alias}
                         </code>
                       </div>
                     )}
@@ -3471,9 +3471,9 @@ export default function App() {
 
                     {editingConfigWf.alias && (
                       <div>
-                        <span style={{ display: 'block', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '4px' }}>Alias Trigger URL:</span>
+                        <span style={{ display: 'block', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '4px' }}>Friendly Alias Trigger URL:</span>
                         <code className="glass" style={{ display: 'block', padding: '6px 10px', borderRadius: '4px', fontFamily: 'var(--font-mono)', fontSize: '0.7rem', color: 'var(--accent-light)', wordBreak: 'break-all' }}>
-                          {window.location.origin}/api/workflows/alias/{editingConfigWf.alias}
+                          {window.location.origin}/api/{activeProject?.name || 'Default'}/{editingConfigWf.alias}
                         </code>
                       </div>
                     )}

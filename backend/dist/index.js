@@ -23,6 +23,45 @@ app.use(express_1.default.urlencoded({ limit: '50mb', extended: true }));
 app.use('/api/projects', projects_1.default);
 app.use('/api/workflows', workflows_1.default);
 app.use('/api/runs', runs_1.default);
+// TRIGGER workflow by friendly project name and workflow name/alias
+app.post('/api/:project/:workflowname', async (req, res) => {
+    try {
+        const { project, workflowname } = req.params;
+        const db = (0, db_1.getDb)();
+        // Find workflow joining project
+        const w = await db.get(`SELECT w.* FROM workflows w
+       JOIN projects p ON w.project_id = p.id
+       WHERE (LOWER(p.name) = LOWER(?) OR LOWER(p.id) = LOWER(?))
+         AND (LOWER(w.alias) = LOWER(?) OR LOWER(w.name) = LOWER(?) OR LOWER(w.id) = LOWER(?))`, [project, project, workflowname, workflowname, workflowname]);
+        if (!w) {
+            return res.status(404).json({ error: `Workflow "${workflowname}" in project "${project}" not found` });
+        }
+        if (w.active === 0) {
+            return res.status(400).json({ error: 'Workflow is currently inactive' });
+        }
+        // Authenticate if auth_token is configured
+        if (w.auth_token) {
+            const authHeader = req.headers.authorization;
+            const queryToken = req.query.token;
+            const providedToken = authHeader ? authHeader.replace(/^Bearer\s+/i, '') : queryToken;
+            if (providedToken !== w.auth_token) {
+                return res.status(401).json({ error: 'Unauthorized: Invalid or missing authorization token' });
+            }
+        }
+        const payload = {
+            headers: req.headers,
+            query: req.query,
+            body: req.body
+        };
+        const runId = await (0, queueWorker_1.triggerWorkflow)(w.id, payload, {
+            workflowVersion: w.version
+        });
+        res.json({ message: 'Workflow triggered successfully via friendly url', runId });
+    }
+    catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
 // Serve frontend static assets in production
 const frontendDistPath = path_1.default.join(__dirname, '..', '..', 'frontend', 'dist');
 app.use(express_1.default.static(frontendDistPath));
