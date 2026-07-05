@@ -209,11 +209,16 @@ async function processJob(job) {
     };
     const nodeMap = new Map((nodes || []).map((n) => [n.id, n]));
     for (const exec of previousExecutions) {
-        const output = exec.output_data ? JSON.parse(exec.output_data) : {};
+        // Build step context — expose .result / .output as well as direct .data / .status shortcuts
+        const rawOutput = exec.output_data ? (typeof exec.output_data === 'string' ? JSON.parse(exec.output_data) : exec.output_data) : null;
         const stepContext = {
             status: exec.status,
-            output,
-            result: output
+            output: rawOutput,
+            result: rawOutput,
+            // Convenience shortcuts: nodes.MyAlias.data, nodes.MyAlias.status_code, nodes.MyAlias.headers
+            data: rawOutput?.data,
+            headers: rawOutput?.headers,
+            status_code: rawOutput?.status
         };
         context.nodes[exec.node_id] = stepContext;
         // Look up Node Alias from workflow nodes list definition
@@ -231,8 +236,8 @@ async function processJob(job) {
             context.nodes[cleanName] = stepContext;
         }
         // If it was a loop node, capture its loop state
-        if (output._loopState) {
-            context._loops[exec.node_id] = output._loopState;
+        if (rawOutput && rawOutput._loopState) {
+            context._loops[exec.node_id] = rawOutput._loopState;
         }
     }
     // Handle visual graph loops:

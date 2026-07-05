@@ -127,6 +127,7 @@ export default function App() {
   const [isLocked, setIsLocked] = useState(false);
   const [selectedRunIds, setSelectedRunIds] = useState<string[]>([]);
   const [reactFlowInstance, setReactFlowInstance] = useState<any>(null);
+  const [inspectorFlowInstance, setInspectorFlowInstance] = useState<any>(null);
 
   // Read-only / Run Inspector States
   const [inspectorRun, setInspectorRun] = useState<any>(null);
@@ -275,7 +276,7 @@ export default function App() {
     }
   };
 
-  const fetchRunDetails = async (runId: string) => {
+  const fetchRunDetails = async (runId: string, isInitial = false) => {
     try {
       const resRun = await axios.get(`/api/runs/${runId}`);
       setInspectorRun(resRun.data);
@@ -298,10 +299,28 @@ export default function App() {
 
       setNodes(flowNodes);
       setEdges(resRun.data.edges);
+
+      if (isInitial && flowNodes.length > 0) {
+        const firstNode = flowNodes[0];
+        const nodeExec = resExec.data.find((e: any) => e.node_id === firstNode.id);
+        setSelectedInspectorNode({
+          flowNode: firstNode,
+          execution: nodeExec
+        });
+      }
     } catch (err) {
       console.error('Error fetching run details:', err);
     }
   };
+
+  // Auto-center inspector viewport when run details are successfully loaded
+  useEffect(() => {
+    if (page === 'inspector' && inspectorFlowInstance && nodes.length > 0) {
+      setTimeout(() => {
+        inspectorFlowInstance.fitView({ maxZoom: 1.2 });
+      }, 100);
+    }
+  }, [page, inspectorFlowInstance, nodes]);
 
   // Navigations
   const handleSelectProject = (project: any) => {
@@ -382,24 +401,6 @@ export default function App() {
     );
   };
 
-  const handleBulkArchive = async () => {
-    if (selectedRunIds.length === 0) return;
-    triggerConfirm(
-      'Bulk Archive Runs',
-      `Are you sure you want to archive ${selectedRunIds.length} selected runs?`,
-      async () => {
-        try {
-          await axios.post('/api/runs/bulk-archive', { runIds: selectedRunIds });
-          showToast(`Successfully archived ${selectedRunIds.length} runs.`, 'success');
-          setSelectedRunIds([]);
-          fetchRuns(activeWorkflow?.id);
-        } catch (err: any) {
-          showToast('Bulk archive failed: ' + err.message, 'error');
-        }
-      }
-    );
-  };
-
   const handleDeleteRun = (run: any, e: React.MouseEvent) => {
     e.stopPropagation();
     triggerConfirm(
@@ -437,7 +438,8 @@ export default function App() {
     setSelectedInspectorNode(null);
     setInspectorViewMode('canvas');
     setExpandedExecId(null);
-    fetchRunDetails(runId);
+    setInspectorFlowInstance(null);
+    fetchRunDetails(runId, true);
     setPage('inspector');
   };
 
@@ -1690,13 +1692,6 @@ export default function App() {
                           <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{selectedRunIds.length} runs selected</span>
                           <button
                             className="btn btn-secondary"
-                            style={{ padding: '5px 10px', fontSize: '0.75rem', gap: '4px', color: 'var(--warning)', borderColor: 'rgba(245,158,11,0.3)', height: '32px' }}
-                            onClick={handleBulkArchive}
-                          >
-                            Archive Selected
-                          </button>
-                          <button
-                            className="btn btn-secondary"
                             style={{ padding: '5px 10px', fontSize: '0.75rem', gap: '4px', color: 'var(--danger)', borderColor: 'rgba(239,68,68,0.3)', height: '32px' }}
                             onClick={handleBulkDelete}
                           >
@@ -1971,7 +1966,9 @@ export default function App() {
                   onNodeClick={onNodeClick}
                   nodesConnectable={false}
                   nodesDraggable={false}
+                  onInit={setInspectorFlowInstance}
                   fitView
+                  fitViewOptions={{ maxZoom: 1.2 }}
                 >
                   <Controls />
                   <Background color="var(--text-muted)" gap={16} size={1} />
@@ -2324,91 +2321,85 @@ export default function App() {
             </div>
 
             {/* Read-only logs inspector right drawer */}
-            {inspectorViewMode === 'canvas' && (
-              selectedInspectorNode ? (
-                <div className="details-drawer glass">
-                  <div className="drawer-header">
-                    <div>
-                      <h3 style={{ fontSize: '1rem', fontWeight: 600 }}>
-                        {selectedInspectorNode.flowNode.data.label}
-                      </h3>
-                      <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                        Execution ID: {selectedInspectorNode.execution?.id || 'Skipped/Queued'}
-                      </span>
-                    </div>
-                    <button 
-                      onClick={() => setSelectedInspectorNode(null)} 
-                      style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
-                    >
-                      <X size={20} />
-                    </button>
+            {/* Read-only logs inspector right drawer — only show if a node is selected */}
+            {inspectorViewMode === 'canvas' && selectedInspectorNode && (
+              <div className="details-drawer glass" style={{ width: '28%', minWidth: '260px', maxWidth: '480px', height: '100%', flexShrink: 0 }}>
+                <div className="drawer-header">
+                  <div>
+                    <h3 style={{ fontSize: '1rem', fontWeight: 600 }}>
+                      {selectedInspectorNode.flowNode.data.label}
+                    </h3>
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                      Execution ID: {selectedInspectorNode.execution?.id || 'Skipped/Queued'}
+                    </span>
+                  </div>
+                  <button 
+                    onClick={() => setSelectedInspectorNode(null)} 
+                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
+                  >
+                    <X size={20} />
+                  </button>
+                </div>
+
+                <div className="drawer-body">
+                  <div className="form-group">
+                    <label className="form-label">Step Type</label>
+                    <span style={{ fontSize: '0.85rem', textTransform: 'uppercase', color: 'var(--accent-light)' }}>
+                      {selectedInspectorNode.flowNode.data.type}
+                    </span>
                   </div>
 
-                  <div className="drawer-body">
-                    <div className="form-group">
-                      <label className="form-label">Step Type</label>
-                      <span style={{ fontSize: '0.85rem', textTransform: 'uppercase', color: 'var(--accent-light)' }}>
-                        {selectedInspectorNode.flowNode.data.type}
-                      </span>
-                    </div>
+                  <div className="form-group">
+                    <label className="form-label">Execution Status</label>
+                    <span className={`badge badge-${selectedInspectorNode.execution?.status || 'skipped'}`} style={{ width: 'fit-content' }}>
+                      {selectedInspectorNode.execution?.status || 'skipped'}
+                    </span>
+                  </div>
 
-                    <div className="form-group">
-                      <label className="form-label">Execution Status</label>
-                      <span className={`badge badge-${selectedInspectorNode.execution?.status || 'skipped'}`} style={{ width: 'fit-content' }}>
-                        {selectedInspectorNode.execution?.status || 'skipped'}
-                      </span>
-                    </div>
-
-                    {selectedInspectorNode.execution ? (
-                      <>
-                        <div className="form-group">
-                          <label className="form-label">Execution Logs</label>
-                          <div className="log-console">
-                            {selectedInspectorNode.execution.logs || 'No logs generated.'}
-                          </div>
+                  {selectedInspectorNode.execution ? (
+                    <>
+                      <div className="form-group">
+                        <label className="form-label">Execution Logs</label>
+                        <div className="log-console">
+                          {selectedInspectorNode.execution.logs || 'No logs generated.'}
                         </div>
-
-                        {selectedInspectorNode.execution.output_data && (
-                          <div className="form-group">
-                            <label className="form-label">Output Payload</label>
-                            <pre style={{ 
-                              background: 'rgba(0,0,0,0.3)', 
-                              border: '1px solid var(--border-color)',
-                              borderRadius: '8px', 
-                              padding: '12px', 
-                              fontSize: '0.75rem', 
-                              overflowX: 'auto',
-                              fontFamily: 'var(--font-mono)',
-                              color: '#93c5fd'
-                            }}>
-                              {JSON.stringify(selectedInspectorNode.execution.output_data, null, 2)}
-                            </pre>
-                          </div>
-                        )}
-
-                        {selectedInspectorNode.execution.error_message && (
-                          <div className="form-group">
-                            <label className="form-label" style={{ color: 'var(--danger)' }}>Error Details</label>
-                            <span style={{ fontSize: '0.85rem', color: 'var(--danger)' }}>
-                              {selectedInspectorNode.execution.error_message}
-                            </span>
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      <div style={{ textAlign: 'center', padding: '40px 10px', color: 'var(--text-dark)', display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'center' }}>
-                        <AlertCircle size={28} />
-                        <p>This node was skipped or not executed in this path flow.</p>
                       </div>
-                    )}
-                  </div>
+
+                      {selectedInspectorNode.execution.output_data && (
+                        <div className="form-group">
+                          <label className="form-label">Output Payload</label>
+                          <pre style={{ 
+                            background: 'rgba(0,0,0,0.3)', 
+                            border: '1px solid var(--border-color)',
+                            borderRadius: '8px', 
+                            padding: '12px', 
+                            fontSize: '0.75rem', 
+                            overflowX: 'auto',
+                            fontFamily: 'var(--font-mono)',
+                            color: '#93c5fd'
+                          }}>
+                            {JSON.stringify(selectedInspectorNode.execution.output_data, null, 2)}
+                          </pre>
+                        </div>
+                      )}
+
+                      {selectedInspectorNode.execution.error_message && (
+                        <div className="form-group">
+                          <label className="form-label" style={{ color: 'var(--danger)' }}>Error Details</label>
+                          <span style={{ fontSize: '0.85rem', color: 'var(--danger)' }}>
+                            {selectedInspectorNode.execution.error_message}
+                          </span>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div style={{ textAlign: 'center', padding: '40px 10px', color: 'var(--text-dark)', display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'center' }}>
+                      <AlertCircle size={28} />
+                      <p>This node was skipped or not executed in this path flow.</p>
+                    </div>
+                  )}
                 </div>
-              ) : (
-                <div className="details-drawer glass" style={{ justifyContent: 'center', alignItems: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-                  <Terminal size={32} style={{ marginBottom: '12px', opacity: 0.5 }} />
-                  <h4 style={{ textAlign: 'center' }}>Select a node in the graph viewport to inspect logs and parameters</h4>
-                </div>
-              )
+              </div>
             )}
 
           </div>
@@ -2483,7 +2474,7 @@ export default function App() {
       {/* MODAL: CREATE WORKFLOW */}
       {showWorkflowModal && (
         <div className="modal-overlay">
-          <div className="modal-content glass" style={{ maxWidth: '600px' }}>
+          <div className="modal-content glass" style={{ maxWidth: '850px', width: '90%' }}>
             <div className="modal-header">
               <h2 style={{ fontSize: '1.25rem', fontWeight: 700 }}>Create New Workflow</h2>
               <button 
@@ -2494,336 +2485,340 @@ export default function App() {
               </button>
             </div>
             <form onSubmit={handleCreateWorkflow} style={{ maxHeight: '75vh', overflowY: 'auto', paddingRight: '4px' }}>
-              <div className="form-group">
-                <label className="form-label">Workflow Name</label>
-                <input 
-                  type="text" 
-                  className="form-input" 
-                  required
-                  value={newWorkflow.name} 
-                  onChange={(e) => setNewWorkflow({ ...newWorkflow, name: e.target.value })}
-                  placeholder="E.g., Sync Bank Transactions" 
-                />
-              </div>
-
-              <div className="form-group">
-                <label className="form-label">Description</label>
-                <textarea 
-                  className="form-textarea" 
-                  rows={2}
-                  value={newWorkflow.description} 
-                  onChange={(e) => setNewWorkflow({ ...newWorkflow, description: e.target.value })}
-                  placeholder="What operations does this sequence handle?" 
-                />
-              </div>
-
-              <div className="form-group">
-                <label className="form-label">Trigger Event Type</label>
-                <select 
-                  className="form-select"
-                  value={newWorkflow.trigger_type}
-                  onChange={(e) => setNewWorkflow({ ...newWorkflow, trigger_type: e.target.value })}
-                >
-                  <option value="manual">Manual Trigger Only (REST API / UI button)</option>
-                  <option value="webhook">HTTP Webhook Listener (Accepts JSON body POSTs)</option>
-                  <option value="file_watcher">Filesystem Watcher (Fires when file is created)</option>
-                  <option value="db_poller">Database Entry Watcher (Queries target DB table periodically)</option>
-                  <option value="timer">Timer / Scheduler Trigger (Interval or Calendar Schedule)</option>
-                </select>
-              </div>
-
-              {/* Dynamic trigger configurations inputs */}
-              {newWorkflow.trigger_type === 'file_watcher' && (
-                <fieldset style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '16px', marginBottom: '16px' }}>
-                  <legend style={{ fontSize: '0.8rem', fontWeight: 'bold', color: 'var(--accent-light)', padding: '0 8px' }}>File Trigger Config</legend>
-                  
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
+                {/* Left Column: General & Trigger configurations */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                   <div className="form-group">
-                    <label className="form-label">Watch Directory Path</label>
+                    <label className="form-label">Workflow Name</label>
                     <input 
                       type="text" 
                       className="form-input" 
                       required
-                      value={newWorkflow.trigger_config.folderPath}
-                      onChange={(e) => setNewWorkflow({
-                        ...newWorkflow,
-                        trigger_config: { ...newWorkflow.trigger_config, folderPath: e.target.value }
-                      })}
-                      placeholder="E.g., D:/Projects/workflow/temp_watcher" 
+                      value={newWorkflow.name} 
+                      onChange={(e) => setNewWorkflow({ ...newWorkflow, name: e.target.value })}
+                      placeholder="E.g., Sync Bank Transactions" 
                     />
                   </div>
 
                   <div className="form-group">
-                    <label className="form-label">File Pattern Glob</label>
-                    <input 
-                      type="text" 
-                      className="form-input" 
-                      value={newWorkflow.trigger_config.pattern}
-                      onChange={(e) => setNewWorkflow({
-                        ...newWorkflow,
-                        trigger_config: { ...newWorkflow.trigger_config, pattern: e.target.value }
-                      })}
-                      placeholder="E.g., *.json or *.*" 
-                    />
-                  </div>
-                </fieldset>
-              )}
-
-              {newWorkflow.trigger_type === 'db_poller' && (
-                <fieldset style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '16px', marginBottom: '16px' }}>
-                  <legend style={{ fontSize: '0.8rem', fontWeight: 'bold', color: 'var(--accent-light)', padding: '0 8px' }}>Database Poller Config</legend>
-
-                  <div className="form-group">
-                    <label className="form-label">Target Database Type</label>
-                    <select 
-                      className="form-select"
-                      value={newWorkflow.trigger_config.dbType}
-                      onChange={(e) => setNewWorkflow({
-                        ...newWorkflow,
-                        trigger_config: { ...newWorkflow.trigger_config, dbType: e.target.value }
-                      })}
-                    >
-                      <option value="sqlite">SQLite</option>
-                      <option value="postgres">PostgreSQL</option>
-                      <option value="mysql">MySQL</option>
-                      <option value="mssql">MSSQL</option>
-                    </select>
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label">Connection String</label>
-                    <input 
-                      type="text" 
-                      className="form-input" 
-                      required
-                      value={newWorkflow.trigger_config.connectionString}
-                      onChange={(e) => setNewWorkflow({
-                        ...newWorkflow,
-                        trigger_config: { ...newWorkflow.trigger_config, connectionString: e.target.value }
-                      })}
-                      placeholder="Connection URL or sqlite file path" 
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label">Polling Query SQL (e.g. Fetch unprocessed records)</label>
+                    <label className="form-label">Description</label>
                     <textarea 
                       className="form-textarea" 
                       rows={2}
-                      required
-                      value={newWorkflow.trigger_config.query}
-                      onChange={(e) => setNewWorkflow({
-                        ...newWorkflow,
-                        trigger_config: { ...newWorkflow.trigger_config, query: e.target.value }
-                      })}
-                      placeholder="SELECT * FROM transactions WHERE status = 'pending' LIMIT 5" 
+                      value={newWorkflow.description} 
+                      onChange={(e) => setNewWorkflow({ ...newWorkflow, description: e.target.value })}
+                      placeholder="What operations does this sequence handle?" 
                     />
                   </div>
 
                   <div className="form-group">
-                    <label className="form-label">Mark as Processed SQL Query (e.g. Set processing flag)</label>
-                    <input 
-                      type="text" 
-                      className="form-input" 
-                      value={newWorkflow.trigger_config.markAsProcessedQuery}
-                      onChange={(e) => setNewWorkflow({
-                        ...newWorkflow,
-                        trigger_config: { ...newWorkflow.trigger_config, markAsProcessedQuery: e.target.value }
-                      })}
-                      placeholder="UPDATE transactions SET status = 'processed' WHERE id = ?" 
-                    />
-                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Use parameter placeholder '?' (SQLite/MySQL/Postgres) or bind variables. The parameter passes the Primary Key column value specified below.</span>
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label">Primary Key Column Name</label>
-                    <input 
-                      type="text" 
-                      className="form-input" 
-                      value={newWorkflow.trigger_config.primaryKey}
-                      onChange={(e) => setNewWorkflow({
-                        ...newWorkflow,
-                        trigger_config: { ...newWorkflow.trigger_config, primaryKey: e.target.value }
-                      })}
-                      placeholder="E.g., id or transaction_id" 
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label">Polling Interval (ms)</label>
-                    <input 
-                      type="number" 
-                      className="form-input" 
-                      min={1000}
-                      value={newWorkflow.trigger_config.intervalMs}
-                      onChange={(e) => setNewWorkflow({
-                        ...newWorkflow,
-                        trigger_config: { ...newWorkflow.trigger_config, intervalMs: Number(e.target.value) }
-                      })}
-                      placeholder="5000" 
-                    />
-                  </div>
-                </fieldset>
-              )}
-
-              {newWorkflow.trigger_type === 'timer' && (
-                <fieldset style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '16px', marginBottom: '16px' }}>
-                  <legend style={{ fontSize: '0.8rem', fontWeight: 'bold', color: 'var(--accent-light)', padding: '0 8px' }}>Timer / Calendar Config</legend>
-
-                  <div className="form-group">
-                    <label className="form-label">Timer Mode</label>
-                    <select
+                    <label className="form-label">Trigger Event Type</label>
+                    <select 
                       className="form-select"
-                      value={newWorkflow.trigger_config.type || 'interval'}
-                      onChange={(e) => setNewWorkflow({
-                        ...newWorkflow,
-                        trigger_config: { ...newWorkflow.trigger_config, type: e.target.value }
-                      })}
+                      value={newWorkflow.trigger_type}
+                      onChange={(e) => setNewWorkflow({ ...newWorkflow, trigger_type: e.target.value })}
                     >
-                      <option value="interval">Run at regular intervals</option>
-                      <option value="schedule">Run on calendar schedule</option>
+                      <option value="manual">Manual Trigger Only (REST API / UI button)</option>
+                      <option value="webhook">HTTP Webhook Listener (Accepts JSON body POSTs)</option>
+                      <option value="file_watcher">Filesystem Watcher (Fires when file is created)</option>
+                      <option value="db_poller">Database Entry Watcher (Queries target DB table periodically)</option>
+                      <option value="timer">Timer / Scheduler Trigger (Interval or Calendar Schedule)</option>
                     </select>
                   </div>
 
-                  {(newWorkflow.trigger_config.type || 'interval') === 'interval' ? (
-                    <div className="form-group">
-                      <label className="form-label">Run every (Minutes)</label>
-                      <input
-                        type="number"
-                        className="form-input"
-                        min={1}
-                        value={newWorkflow.trigger_config.intervalMins || 5}
-                        onChange={(e) => setNewWorkflow({
-                          ...newWorkflow,
-                          trigger_config: { ...newWorkflow.trigger_config, intervalMins: Number(e.target.value) }
-                        })}
-                        placeholder="5"
-                      />
-                    </div>
-                  ) : (
-                    <>
+                  {/* Dynamic trigger configurations inputs */}
+                  {newWorkflow.trigger_type === 'file_watcher' && (
+                    <fieldset style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '16px', marginBottom: '16px' }}>
+                      <legend style={{ fontSize: '0.8rem', fontWeight: 'bold', color: 'var(--accent-light)', padding: '0 8px' }}>File Trigger Config</legend>
+                      
                       <div className="form-group">
-                        <label className="form-label">Frequency</label>
-                        <select
-                          className="form-select"
-                          value={newWorkflow.trigger_config.repeated || 'daily'}
+                        <label className="form-label">Watch Directory Path</label>
+                        <input 
+                          type="text" 
+                          className="form-input" 
+                          required
+                          value={newWorkflow.trigger_config.folderPath}
                           onChange={(e) => setNewWorkflow({
                             ...newWorkflow,
-                            trigger_config: { ...newWorkflow.trigger_config, repeated: e.target.value }
+                            trigger_config: { ...newWorkflow.trigger_config, folderPath: e.target.value }
+                          })}
+                          placeholder="E.g., D:/Projects/workflow/temp_watcher" 
+                        />
+                      </div>
+
+                      <div className="form-group">
+                        <label className="form-label">File Pattern Glob</label>
+                        <input 
+                          type="text" 
+                          className="form-input" 
+                          value={newWorkflow.trigger_config.pattern}
+                          onChange={(e) => setNewWorkflow({
+                            ...newWorkflow,
+                            trigger_config: { ...newWorkflow.trigger_config, pattern: e.target.value }
+                          })}
+                          placeholder="E.g., *.json or *.*" 
+                        />
+                      </div>
+                    </fieldset>
+                  )}
+
+                  {newWorkflow.trigger_type === 'db_poller' && (
+                    <fieldset style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '16px', marginBottom: '16px' }}>
+                      <legend style={{ fontSize: '0.8rem', fontWeight: 'bold', color: 'var(--accent-light)', padding: '0 8px' }}>Database Poller Config</legend>
+
+                      <div className="form-group">
+                        <label className="form-label">Target Database Type</label>
+                        <select 
+                          className="form-select"
+                          value={newWorkflow.trigger_config.dbType}
+                          onChange={(e) => setNewWorkflow({
+                            ...newWorkflow,
+                            trigger_config: { ...newWorkflow.trigger_config, dbType: e.target.value }
                           })}
                         >
-                          <option value="daily">Daily</option>
-                          <option value="weekly">Weekly</option>
-                          <option value="monthly">Monthly</option>
+                          <option value="sqlite">SQLite</option>
+                          <option value="postgres">PostgreSQL</option>
+                          <option value="mysql">MySQL</option>
+                          <option value="mssql">MSSQL</option>
                         </select>
                       </div>
 
                       <div className="form-group">
-                        <label className="form-label">Scheduled Time (24h HH:MM format)</label>
-                        <input
-                          type="text"
-                          className="form-input"
-                          value={newWorkflow.trigger_config.time || '12:00'}
+                        <label className="form-label">Connection String</label>
+                        <input 
+                          type="text" 
+                          className="form-input" 
+                          required
+                          value={newWorkflow.trigger_config.connectionString}
                           onChange={(e) => setNewWorkflow({
                             ...newWorkflow,
-                            trigger_config: { ...newWorkflow.trigger_config, time: e.target.value }
+                            trigger_config: { ...newWorkflow.trigger_config, connectionString: e.target.value }
                           })}
-                          placeholder="12:00"
+                          placeholder="Connection URL or sqlite file path" 
                         />
                       </div>
 
-                      {newWorkflow.trigger_config.repeated === 'weekly' && (
-                        <div className="form-group">
-                          <label className="form-label">Day of Week (0-6, Sunday=0)</label>
-                          <input
-                            type="number"
-                            className="form-input"
-                            min={0}
-                            max={6}
-                            value={newWorkflow.trigger_config.dayOfWeek || 0}
-                            onChange={(e) => setNewWorkflow({
-                              ...newWorkflow,
-                              trigger_config: { ...newWorkflow.trigger_config, dayOfWeek: Number(e.target.value) }
-                            })}
-                          />
-                        </div>
-                      )}
+                      <div className="form-group">
+                        <label className="form-label">Polling Query SQL</label>
+                        <textarea 
+                          className="form-textarea" 
+                          rows={2}
+                          required
+                          value={newWorkflow.trigger_config.query}
+                          onChange={(e) => setNewWorkflow({
+                            ...newWorkflow,
+                            trigger_config: { ...newWorkflow.trigger_config, query: e.target.value }
+                          })}
+                          placeholder="SELECT * FROM transactions WHERE status = 'pending' LIMIT 5" 
+                        />
+                      </div>
 
-                      {newWorkflow.trigger_config.repeated === 'monthly' && (
+                      <div className="form-group">
+                        <label className="form-label">Mark as Processed SQL Query</label>
+                        <input 
+                          type="text" 
+                          className="form-input" 
+                          value={newWorkflow.trigger_config.markAsProcessedQuery}
+                          onChange={(e) => setNewWorkflow({
+                            ...newWorkflow,
+                            trigger_config: { ...newWorkflow.trigger_config, markAsProcessedQuery: e.target.value }
+                          })}
+                          placeholder="UPDATE transactions SET status = 'processed' WHERE id = ?" 
+                        />
+                      </div>
+
+                      <div className="form-group">
+                        <label className="form-label">Primary Key Column Name</label>
+                        <input 
+                          type="text" 
+                          className="form-input" 
+                          value={newWorkflow.trigger_config.primaryKey}
+                          onChange={(e) => setNewWorkflow({
+                            ...newWorkflow,
+                            trigger_config: { ...newWorkflow.trigger_config, primaryKey: e.target.value }
+                          })}
+                          placeholder="E.g., id or transaction_id" 
+                        />
+                      </div>
+
+                      <div className="form-group">
+                        <label className="form-label">Polling Interval (ms)</label>
+                        <input 
+                          type="number" 
+                          className="form-input" 
+                          min={1000}
+                          value={newWorkflow.trigger_config.intervalMs}
+                          onChange={(e) => setNewWorkflow({
+                            ...newWorkflow,
+                            trigger_config: { ...newWorkflow.trigger_config, intervalMs: Number(e.target.value) }
+                          })}
+                        />
+                      </div>
+                    </fieldset>
+                  )}
+
+                  {newWorkflow.trigger_type === 'timer' && (
+                    <fieldset style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '16px', marginBottom: '16px' }}>
+                      <legend style={{ fontSize: '0.8rem', fontWeight: 'bold', color: 'var(--accent-light)', padding: '0 8px' }}>Timer / Calendar Config</legend>
+
+                      <div className="form-group">
+                        <label className="form-label">Timer Mode</label>
+                        <select
+                          className="form-select"
+                          value={newWorkflow.trigger_config.type || 'interval'}
+                          onChange={(e) => setNewWorkflow({
+                            ...newWorkflow,
+                            trigger_config: { ...newWorkflow.trigger_config, type: e.target.value }
+                          })}
+                        >
+                          <option value="interval">Run at regular intervals</option>
+                          <option value="schedule">Run on calendar schedule</option>
+                        </select>
+                      </div>
+
+                      {(newWorkflow.trigger_config.type || 'interval') === 'interval' ? (
                         <div className="form-group">
-                          <label className="form-label">Day of Month (1-31)</label>
+                          <label className="form-label">Run every (Minutes)</label>
                           <input
                             type="number"
                             className="form-input"
                             min={1}
-                            max={31}
-                            value={newWorkflow.trigger_config.dayOfMonth || 1}
+                            value={newWorkflow.trigger_config.intervalMins || 5}
                             onChange={(e) => setNewWorkflow({
                               ...newWorkflow,
-                              trigger_config: { ...newWorkflow.trigger_config, dayOfMonth: Number(e.target.value) }
+                              trigger_config: { ...newWorkflow.trigger_config, intervalMins: Number(e.target.value) }
                             })}
                           />
                         </div>
+                      ) : (
+                        <>
+                          <div className="form-group">
+                            <label className="form-label">Frequency</label>
+                            <select
+                              className="form-select"
+                              value={newWorkflow.trigger_config.repeated || 'daily'}
+                              onChange={(e) => setNewWorkflow({
+                                ...newWorkflow,
+                                trigger_config: { ...newWorkflow.trigger_config, repeated: e.target.value }
+                              })}
+                            >
+                              <option value="daily">Daily</option>
+                              <option value="weekly">Weekly</option>
+                              <option value="monthly">Monthly</option>
+                            </select>
+                          </div>
+
+                          <div className="form-group">
+                            <label className="form-label">Scheduled Time (24h HH:MM format)</label>
+                            <input
+                              type="text"
+                              className="form-input"
+                              value={newWorkflow.trigger_config.time || '12:00'}
+                              onChange={(e) => setNewWorkflow({
+                                ...newWorkflow,
+                                trigger_config: { ...newWorkflow.trigger_config, time: e.target.value }
+                              })}
+                            />
+                          </div>
+
+                          {newWorkflow.trigger_config.repeated === 'weekly' && (
+                            <div className="form-group">
+                              <label className="form-label">Day of Week (0-6, Sunday=0)</label>
+                              <input
+                                type="number"
+                                className="form-input"
+                                min={0}
+                                max={6}
+                                value={newWorkflow.trigger_config.dayOfWeek || 0}
+                                onChange={(e) => setNewWorkflow({
+                                  ...newWorkflow,
+                                  trigger_config: { ...newWorkflow.trigger_config, dayOfWeek: Number(e.target.value) }
+                                })}
+                              />
+                            </div>
+                          )}
+
+                          {newWorkflow.trigger_config.repeated === 'monthly' && (
+                            <div className="form-group">
+                              <label className="form-label">Day of Month (1-31)</label>
+                              <input
+                                type="number"
+                                className="form-input"
+                                min={1}
+                                max={31}
+                                value={newWorkflow.trigger_config.dayOfMonth || 1}
+                                onChange={(e) => setNewWorkflow({
+                                  ...newWorkflow,
+                                  trigger_config: { ...newWorkflow.trigger_config, dayOfMonth: Number(e.target.value) }
+                                })}
+                              />
+                            </div>
+                          )}
+                        </>
                       )}
-                    </>
+                    </fieldset>
                   )}
-                </fieldset>
-              )}
+                </div>
 
-              <div className="form-group">
-                <label className="form-label">API Custom URL Alias (Optional)</label>
-                <input
-                  type="text"
-                  className="form-input"
-                  value={newWorkflow.alias || ''}
-                  onChange={(e) => setNewWorkflow({ ...newWorkflow, alias: e.target.value })}
-                  placeholder="E.g., process-leads"
-                />
-                <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Allows calling this workflow using <code>/api/workflows/alias/{"{alias}"}</code> instead of ID</span>
-              </div>
+                {/* Right Column: Schemas & Integration variables */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  <div className="form-group">
+                    <label className="form-label">API Custom URL Alias (Optional)</label>
+                    <input
+                      type="text"
+                      className="form-input"
+                      value={newWorkflow.alias || ''}
+                      onChange={(e) => setNewWorkflow({ ...newWorkflow, alias: e.target.value })}
+                      placeholder="E.g., process-leads"
+                    />
+                    <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Allows calling this workflow using <code>/api/workflows/alias/{"{alias}"}</code> instead of ID</span>
+                  </div>
 
-              <div className="form-group">
-                <label className="form-label">Authorization Token (Optional)</label>
-                <input
-                  type="text"
-                  className="form-input"
-                  value={newWorkflow.auth_token || ''}
-                  onChange={(e) => setNewWorkflow({ ...newWorkflow, auth_token: e.target.value })}
-                  placeholder="E.g., custom_token_xyz"
-                />
-                <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>If set, external trigger requests must provide this in the Authorization header or ?token query parameter</span>
-              </div>
+                  <div className="form-group">
+                    <label className="form-label">Authorization Token (Optional)</label>
+                    <input
+                      type="text"
+                      className="form-input"
+                      value={newWorkflow.auth_token || ''}
+                      onChange={(e) => setNewWorkflow({ ...newWorkflow, auth_token: e.target.value })}
+                      placeholder="E.g., custom_token_xyz"
+                    />
+                    <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>If set, external trigger requests must provide this in Authorization header</span>
+                  </div>
 
-              <div className="form-group">
-                <label className="form-label">Expected Input Variables Schema (JSON Template)</label>
-                <textarea
-                  className="form-textarea"
-                  style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}
-                  rows={4}
-                  value={newWorkflow.input_schema || ''}
-                  onChange={(e) => setNewWorkflow({ ...newWorkflow, input_schema: e.target.value })}
-                  placeholder='{
+                  <div className="form-group">
+                    <label className="form-label">Expected Input Variables Schema (JSON Template)</label>
+                    <textarea
+                      className="form-textarea"
+                      style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}
+                      rows={4}
+                      value={newWorkflow.input_schema || ''}
+                      onChange={(e) => setNewWorkflow({ ...newWorkflow, input_schema: e.target.value })}
+                      placeholder='{
   "leadSource": { "type": "string", "default": "api" },
   "minConfidence": { "type": "number", "default": 0.8 }
 }'
-                />
-              </div>
+                    />
+                  </div>
 
-              <div className="form-group">
-                <label className="form-label">Expected Result Schema (JSON Template)</label>
-                <textarea
-                  className="form-textarea"
-                  style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}
-                  rows={3}
-                  value={newWorkflow.result_schema || ''}
-                  onChange={(e) => setNewWorkflow({ ...newWorkflow, result_schema: e.target.value })}
-                  placeholder='{
+                  <div className="form-group">
+                    <label className="form-label">Expected Result Schema (JSON Template)</label>
+                    <textarea
+                      className="form-textarea"
+                      style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}
+                      rows={3}
+                      value={newWorkflow.result_schema || ''}
+                      onChange={(e) => setNewWorkflow({ ...newWorkflow, result_schema: e.target.value })}
+                      placeholder='{
   "success": { "type": "boolean" },
   "processedCount": { "type": "number" }
 }'
-                />
+                    />
+                  </div>
+                </div>
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '24px' }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '24px', borderTop: '1px solid var(--border-color)', paddingTop: '16px' }}>
                 <button type="button" className="btn btn-secondary" onClick={() => setShowWorkflowModal(false)}>Cancel</button>
                 <button type="submit" className="btn btn-primary">Create Workflow</button>
               </div>
@@ -2875,7 +2870,7 @@ export default function App() {
       {/* Workflow Configuration View Modal */}
       {showWorkflowConfigModal && editingConfigWf && (
         <div className="modal-overlay" style={{ zIndex: 1400 }}>
-          <div className="modal-content glass" style={{ maxWidth: '600px', padding: '24px' }}>
+          <div className="modal-content glass" style={{ maxWidth: '850px', width: '90%', padding: '24px' }}>
             <form onSubmit={handleSaveWorkflowConfig}>
               <div className="modal-header" style={{ marginBottom: '16px', borderBottom: '1px solid var(--border-color)', paddingBottom: '12px' }}>
                 <div>
@@ -2892,86 +2887,91 @@ export default function App() {
               </div>
               
               <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', maxHeight: '60vh', overflowY: 'auto', paddingRight: '8px' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label">Workflow Name</label>
-                    <input 
-                      type="text" 
-                      className="form-input" 
-                      value={editingConfigWf.name || ''} 
-                      onChange={(e) => setEditingConfigWf({ ...editingConfigWf, name: e.target.value })}
-                      required
-                    />
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
+                  {/* Left Column: Config Names and Trigger Types */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                    <div className="form-group">
+                      <label className="form-label">Workflow Name</label>
+                      <input 
+                        type="text" 
+                        className="form-input" 
+                        value={editingConfigWf.name || ''} 
+                        onChange={(e) => setEditingConfigWf({ ...editingConfigWf, name: e.target.value })}
+                        required
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Trigger Type</label>
+                      <select 
+                        className="form-select" 
+                        value={editingConfigWf.trigger_type || 'manual'} 
+                        onChange={(e) => setEditingConfigWf({ ...editingConfigWf, trigger_type: e.target.value })}
+                      >
+                        <option value="manual">Manual Trigger</option>
+                        <option value="webhook">Webhook Endpoint</option>
+                      </select>
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Description</label>
+                      <textarea 
+                        className="form-textarea" 
+                        rows={3} 
+                        value={editingConfigWf.description || ''} 
+                        onChange={(e) => setEditingConfigWf({ ...editingConfigWf, description: e.target.value })}
+                        placeholder="Provide a detailed workflow summary..."
+                      />
+                    </div>
                   </div>
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label">Trigger Type</label>
-                    <select 
-                      className="form-select" 
-                      value={editingConfigWf.trigger_type || 'manual'} 
-                      onChange={(e) => setEditingConfigWf({ ...editingConfigWf, trigger_type: e.target.value })}
-                    >
-                      <option value="manual">Manual Trigger</option>
-                      <option value="webhook">Webhook Endpoint</option>
-                    </select>
+
+                  {/* Right Column: Schemas & Custom alias tokens */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label">Friendly Invocation Alias</label>
+                        <input 
+                          type="text" 
+                          className="form-input" 
+                          value={editingConfigWf.alias || ''} 
+                          onChange={(e) => setEditingConfigWf({ ...editingConfigWf, alias: e.target.value })}
+                          placeholder="E.g., process-leads"
+                        />
+                      </div>
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label">API Authentication Token</label>
+                        <input 
+                          type="text" 
+                          className="form-input" 
+                          value={editingConfigWf.auth_token || ''} 
+                          onChange={(e) => setEditingConfigWf({ ...editingConfigWf, auth_token: e.target.value })}
+                          placeholder="E.g., custom_token_xyz"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Input Variables Schema (JSON template)</label>
+                      <textarea 
+                        className="form-textarea" 
+                        style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}
+                        rows={3} 
+                        value={editingConfigWf.input_schema || ''} 
+                        onChange={(e) => setEditingConfigWf({ ...editingConfigWf, input_schema: e.target.value })}
+                        placeholder="{}"
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Output / Result Schema (JSON template)</label>
+                      <textarea 
+                        className="form-textarea" 
+                        style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}
+                        rows={3} 
+                        value={editingConfigWf.result_schema || ''} 
+                        onChange={(e) => setEditingConfigWf({ ...editingConfigWf, result_schema: e.target.value })}
+                        placeholder="{}"
+                      />
+                    </div>
                   </div>
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Description</label>
-                  <textarea 
-                    className="form-textarea" 
-                    rows={2} 
-                    value={editingConfigWf.description || ''} 
-                    onChange={(e) => setEditingConfigWf({ ...editingConfigWf, description: e.target.value })}
-                    placeholder="Provide a detailed workflow summary..."
-                  />
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label">Friendly Invocation Alias</label>
-                    <input 
-                      type="text" 
-                      className="form-input" 
-                      value={editingConfigWf.alias || ''} 
-                      onChange={(e) => setEditingConfigWf({ ...editingConfigWf, alias: e.target.value })}
-                      placeholder="E.g., process-leads"
-                    />
-                  </div>
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label">API Authentication Token</label>
-                    <input 
-                      type="text" 
-                      className="form-input" 
-                      value={editingConfigWf.auth_token || ''} 
-                      onChange={(e) => setEditingConfigWf({ ...editingConfigWf, auth_token: e.target.value })}
-                      placeholder="E.g., custom_token_xyz"
-                    />
-                  </div>
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Input Variables Schema (JSON template)</label>
-                  <textarea 
-                    className="form-textarea" 
-                    style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}
-                    rows={3} 
-                    value={editingConfigWf.input_schema || ''} 
-                    onChange={(e) => setEditingConfigWf({ ...editingConfigWf, input_schema: e.target.value })}
-                    placeholder="{}"
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Output / Result Schema (JSON template)</label>
-                  <textarea 
-                    className="form-textarea" 
-                    style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}
-                    rows={3} 
-                    value={editingConfigWf.result_schema || ''} 
-                    onChange={(e) => setEditingConfigWf({ ...editingConfigWf, result_schema: e.target.value })}
-                    placeholder="{}"
-                  />
                 </div>
 
                 {/* Dynamic workspace guidance section */}

@@ -258,7 +258,7 @@ export async function executeNode(
           ...context,
           item: context.loopItem,
           index: context.index !== undefined ? context.index : context.loopIndex,
-          trigger: context.triggerPayload
+          trigger: context.trigger
         };
 
         const result = evalFunc(evalFuncContext);
@@ -354,7 +354,7 @@ export async function executeNode(
           ...context,
           item: context.loopItem,
           index: context.index !== undefined ? context.index : context.loopIndex,
-          trigger: context.triggerPayload
+          trigger: context.trigger
         };
 
         if (lang === 'csharp') {
@@ -411,25 +411,27 @@ class Program {
             } catch (buildErr: any) {
               // Cleanup failed compile dir
               try { fs.rmSync(cacheDir, { recursive: true, force: true }); } catch {}
-              throw new Error(`C# compilation failed: ${buildErr.stderr?.toString() || buildErr.message}`);
+              const compileErrors = buildErr.stdout?.toString() || buildErr.stderr?.toString() || buildErr.message;
+              throw new Error(`C# compilation failed: ${compileErrors}`);
             }
           } else {
             logs.push(`Using cached C# executable DLL.`);
           }
 
-          // Write variables.json and context.json for C# to read
-          fs.writeFileSync(path.join(cacheDir, 'variables.json'), JSON.stringify(context.variables || {}));
-          fs.writeFileSync(path.join(cacheDir, 'context.json'), JSON.stringify(evalFuncContext || {}));
+          // Create a unique temporary directory for this execution run
+          const runId = crypto.randomUUID();
+          const runDir = path.join(process.cwd(), 'data', 'csharp_runs', runId);
+          fs.mkdirSync(runDir, { recursive: true });
 
-          // Remove any old variables_out.json to avoid stale reads
-          const variablesOutPath = path.join(cacheDir, 'variables_out.json');
-          if (fs.existsSync(variablesOutPath)) {
-            try { fs.unlinkSync(variablesOutPath); } catch {}
-          }
+          // Write variables.json and context.json to the run-specific directory for C# to read
+          fs.writeFileSync(path.join(runDir, 'variables.json'), JSON.stringify(context.variables || {}));
+          fs.writeFileSync(path.join(runDir, 'context.json'), JSON.stringify(evalFuncContext || {}));
+
+          const variablesOutPath = path.join(runDir, 'variables_out.json');
 
           try {
             const outputBuffer = execSync(`dotnet "${dllPath}"`, { 
-              cwd: cacheDir, 
+              cwd: runDir, 
               env: process.env, 
               timeout: 15000 
             });
@@ -442,7 +444,6 @@ class Program {
                 const varOutContent = fs.readFileSync(variablesOutPath, 'utf-8');
                 context.variables = JSON.parse(varOutContent);
                 logs.push('Synchronized updated C# variables back to execution context.');
-                fs.unlinkSync(variablesOutPath);
               } catch (varErr: any) {
                 logs.push(`Warning: Failed to parse updated C# variables: ${varErr.message}`);
               }
@@ -462,6 +463,13 @@ class Program {
             };
           } catch (cmdErr: any) {
             throw new Error(`C# execution failed. Ensure dotnet SDK is installed. Details: ${cmdErr.stderr?.toString() || cmdErr.message}`);
+          } finally {
+            // Clean up the temporary execution run directory
+            try {
+              fs.rmSync(runDir, { recursive: true, force: true });
+            } catch (cleanupErr) {
+              // ignore
+            }
           }
         } else {
           logs.push(`Executing custom JavaScript script...`);

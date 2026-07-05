@@ -256,7 +256,7 @@ async function processJob(job: any) {
 
   for (const exec of previousExecutions) {
     // Build step context — expose .result / .output as well as direct .data / .status shortcuts
-    const rawOutput = output; // { status, headers, data } for API nodes
+    const rawOutput = exec.output_data ? (typeof exec.output_data === 'string' ? JSON.parse(exec.output_data) : exec.output_data) : null;
     const stepContext = {
       status: exec.status,
       output: rawOutput,
@@ -285,8 +285,8 @@ async function processJob(job: any) {
     }
 
     // If it was a loop node, capture its loop state
-    if (output._loopState) {
-      context._loops[exec.node_id] = output._loopState;
+    if (rawOutput && rawOutput._loopState) {
+      context._loops[exec.node_id] = rawOutput._loopState;
     }
   }
 
