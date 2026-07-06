@@ -403,6 +403,7 @@ async function executeNode(node, context) {
                 }
                 else if (dbType === 'mssql') {
                     const sql = require('mssql');
+                    let pool;
                     if (ssoToken) {
                         const parsedConfig = parseConnectionString(connectionString, 'mssql');
                         const mssqlConfig = {
@@ -420,13 +421,15 @@ async function executeNode(node, context) {
                             }
                         };
                         logs.push(`Connecting to SQL Server on server: ${mssqlConfig.server} using SSO/Azure AD Access Token.`);
-                        await sql.connect(mssqlConfig);
+                        pool = new sql.ConnectionPool(mssqlConfig);
+                        await pool.connect();
                     }
                     else {
-                        await sql.connect(connectionString);
+                        pool = new sql.ConnectionPool(connectionString);
+                        await pool.connect();
                     }
                     logs.push(`Connected to SQL Server. Executing ${isStoredProcedure ? 'Stored Procedure' : 'Query'}: ${query}`);
-                    const request = new sql.Request();
+                    const request = pool.request();
                     // Add parameters if specified
                     if (params && typeof params === 'object') {
                         for (const key of Object.keys(params)) {
@@ -440,7 +443,7 @@ async function executeNode(node, context) {
                     else {
                         result = await request.query(query);
                     }
-                    await sql.close();
+                    await pool.close();
                     logs.push(`SQL Server execution completed. Rows affected: ${result.rowsAffected[0] || 0}`);
                     return {
                         status: 'completed',

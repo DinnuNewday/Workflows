@@ -109,7 +109,8 @@ class MssqlDbWrapper implements DbClient {
     if (!this.poolPromise) {
       this.poolPromise = (async () => {
         try {
-          return await this.sql.connect(this.config);
+          const pool = new this.sql.ConnectionPool(this.config);
+          return await pool.connect();
         } catch (err) {
           this.poolPromise = null;
           throw err;
