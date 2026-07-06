@@ -1,4 +1,4 @@
-process.env.DB_PATH = './data/test_error.db';
+// DB config is loaded from .env
 import { initDb, getDb } from './db';
 import { startQueueWorker } from './queue/queueWorker';
 import { v4 as uuidv4 } from 'uuid';

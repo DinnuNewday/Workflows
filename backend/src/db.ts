@@ -478,9 +478,9 @@ export async function initDb(): Promise<DbClient> {
           label: 'Save Valid Lead',
           type: 'db_sp',
           config: {
-            dbType: 'sqlite',
-            connectionString: './data/workflows.db',
-            query: "INSERT OR REPLACE INTO processed_leads (id, name, email, city, status) VALUES ('lead-' || '{{item.id}}', '{{item.name}}', '{{item.email}}', '{{item.address.city}}', 'verified')"
+            dbType: 'mssql',
+            connectionString: `Server=${process.env.DB_HOST || 'localhost'};Initial Catalog=${process.env.DB_DATABASE || 'Workflow-Admin'};User Id=${process.env.DB_USER || 'WorkflowAdmin'};Password=${process.env.DB_PASSWORD || ''};TrustServerCertificate=true;`,
+            query: "IF NOT EXISTS (SELECT 1 FROM processed_leads WHERE id = 'lead-{{item.id}}') INSERT INTO processed_leads (id, name, email, city, status) VALUES ('lead-{{item.id}}', '{{item.name}}', '{{item.email}}', '{{item.address.city}}', 'verified')"
           }
         }
       },
@@ -492,9 +492,9 @@ export async function initDb(): Promise<DbClient> {
           label: 'Log Other Leads',
           type: 'db_sp',
           config: {
-            dbType: 'sqlite',
-            connectionString: './data/workflows.db',
-            query: "INSERT OR REPLACE INTO processed_leads (id, name, email, city, status) VALUES ('lead-' || '{{item.id}}', '{{item.name}}', '{{item.email}}', '{{item.address.city}}', 'other')"
+            dbType: 'mssql',
+            connectionString: `Server=${process.env.DB_HOST || 'localhost'};Initial Catalog=${process.env.DB_DATABASE || 'Workflow-Admin'};User Id=${process.env.DB_USER || 'WorkflowAdmin'};Password=${process.env.DB_PASSWORD || ''};TrustServerCertificate=true;`,
+            query: "IF NOT EXISTS (SELECT 1 FROM processed_leads WHERE id = 'lead-{{item.id}}') INSERT INTO processed_leads (id, name, email, city, status) VALUES ('lead-{{item.id}}', '{{item.name}}', '{{item.email}}', '{{item.address.city}}', 'other')"
           }
         }
       }
