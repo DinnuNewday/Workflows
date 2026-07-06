@@ -494,7 +494,7 @@ async function sendWorkflowFailureEmails(workflowId: string, runId: string, erro
 
     if (emails.length === 0) return;
 
-    const appBaseUrl = process.env.APP_BASE_URL || `http://localhost:${process.env.PORT || '3000'}`;
+    const appBaseUrl = process.env.APP_BASE_URL || `http://localhost:${process.env.PORT || '5173'}`;
     const subject = `⚠️ [ALERT] FlowOrchestra Workflow Failed: ${workflow.name}`;
     const body = `
 ========================================================================
