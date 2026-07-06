@@ -44,7 +44,7 @@ function isPortAvailable(port) {
 }
 async function selectServerPort() {
     const envPort = normalizePort(process.env.PORT);
-    const defaultPorts = [3000, 5173, 3002];
+    const defaultPorts = [5173, 5174, 5175, 3000, 3002];
     const candidatePorts = Array.from(new Set([envPort, ...defaultPorts].filter((p) => p !== null)));
     const preferredPort = candidatePorts[0];
     for (const port of candidatePorts) {
