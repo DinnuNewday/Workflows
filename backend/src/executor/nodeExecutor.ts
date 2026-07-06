@@ -428,7 +428,8 @@ export async function executeNode(
             pool = new sql.ConnectionPool(mssqlConfig);
             await pool.connect();
           } else {
-            pool = new sql.ConnectionPool(connectionString);
+            const mssqlConfig = sql.ConnectionPool.parseConnectionString(connectionString);
+            pool = new sql.ConnectionPool(mssqlConfig);
             await pool.connect();
           }
           logs.push(`Connected to SQL Server. Executing ${isStoredProcedure ? 'Stored Procedure' : 'Query'}: ${query}`);
