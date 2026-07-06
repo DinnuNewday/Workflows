@@ -205,8 +205,8 @@ async function initDb() {
       expected_input TEXT,
       expected_output TEXT,
       active INT DEFAULT 1,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      created_at DATETIME DEFAULT GETDATE(),
+      updated_at DATETIME DEFAULT GETDATE()
     );
 
     CREATE TABLE IF NOT EXISTS workflows (
@@ -225,8 +225,8 @@ async function initDb() {
       auth_token TEXT,
       alias VARCHAR(255),
       settings TEXT,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      created_at DATETIME DEFAULT GETDATE(),
+      updated_at DATETIME DEFAULT GETDATE()
     );
 
     CREATE TABLE IF NOT EXISTS workflow_versions (
@@ -237,7 +237,7 @@ async function initDb() {
       edges TEXT NOT NULL,
       trigger_config TEXT,
       version_note TEXT,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      created_at DATETIME DEFAULT GETDATE()
     );
 
     CREATE TABLE IF NOT EXISTS workflow_runs (
@@ -249,8 +249,8 @@ async function initDb() {
       run_version INT DEFAULT 1,
       correlation_id VARCHAR(255),
       variables TEXT,
-      started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      completed_at TIMESTAMP NULL
+      started_at DATETIME DEFAULT GETDATE(),
+      completed_at DATETIME NULL
     );
 
     CREATE TABLE IF NOT EXISTS node_executions (
@@ -264,8 +264,8 @@ async function initDb() {
       output_data TEXT,
       logs TEXT,
       error_message TEXT,
-      started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      completed_at TIMESTAMP NULL
+      started_at DATETIME DEFAULT GETDATE(),
+      completed_at DATETIME NULL
     );
 
     CREATE TABLE IF NOT EXISTS queue_jobs (
@@ -277,8 +277,8 @@ async function initDb() {
       payload TEXT,
       attempts INT DEFAULT 0,
       max_attempts INT DEFAULT 3,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      created_at DATETIME DEFAULT GETDATE(),
+      updated_at DATETIME DEFAULT GETDATE()
     );
 
     CREATE TABLE IF NOT EXISTS deleted_runs_audit (
@@ -290,9 +290,9 @@ async function initDb() {
       original_status VARCHAR(50),
       trigger_data TEXT,
       step_count INT DEFAULT 0,
-      original_started_at TIMESTAMP NULL,
-      original_completed_at TIMESTAMP NULL,
-      deleted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      original_started_at DATETIME NULL,
+      original_completed_at DATETIME NULL,
+      deleted_at DATETIME DEFAULT GETDATE(),
       deleted_reason TEXT
     );
 
@@ -302,7 +302,7 @@ async function initDb() {
       email VARCHAR(255) NOT NULL,
       city VARCHAR(255) NOT NULL,
       status VARCHAR(50) NOT NULL,
-      processed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      processed_at DATETIME DEFAULT GETDATE()
     );
   `);
     // Handle identity mapping on SQLite if needed since IDENTITY(1,1) works in MSSQL/Postgres but SQLite uses AUTOINCREMENT.
@@ -317,20 +317,20 @@ async function initDb() {
         }
     };
     // Add missing columns across drivers
-    await runMigration('ALTER TABLE projects ADD COLUMN active INT DEFAULT 1;');
-    await runMigration('ALTER TABLE projects ADD COLUMN expected_input TEXT;');
-    await runMigration('ALTER TABLE projects ADD COLUMN expected_output TEXT;');
-    await runMigration('ALTER TABLE projects ADD COLUMN updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;');
-    await runMigration('ALTER TABLE workflows ADD COLUMN input_schema TEXT;');
-    await runMigration('ALTER TABLE workflows ADD COLUMN result_schema TEXT;');
-    await runMigration('ALTER TABLE workflows ADD COLUMN version INT DEFAULT 1;');
-    await runMigration('ALTER TABLE workflows ADD COLUMN auth_token TEXT;');
-    await runMigration('ALTER TABLE workflows ADD COLUMN alias VARCHAR(255);');
-    await runMigration('ALTER TABLE workflows ADD COLUMN settings TEXT;');
-    await runMigration('ALTER TABLE workflow_runs ADD COLUMN workflow_version INT DEFAULT 1;');
-    await runMigration('ALTER TABLE workflow_runs ADD COLUMN run_version INT DEFAULT 1;');
-    await runMigration('ALTER TABLE workflow_runs ADD COLUMN correlation_id VARCHAR(255);');
-    await runMigration('ALTER TABLE workflow_runs ADD COLUMN variables TEXT;');
+    await runMigration('ALTER TABLE projects ADD active INT DEFAULT 1;');
+    await runMigration('ALTER TABLE projects ADD expected_input TEXT;');
+    await runMigration('ALTER TABLE projects ADD expected_output TEXT;');
+    await runMigration('ALTER TABLE projects ADD updated_at DATETIME DEFAULT GETDATE();');
+    await runMigration('ALTER TABLE workflows ADD input_schema TEXT;');
+    await runMigration('ALTER TABLE workflows ADD result_schema TEXT;');
+    await runMigration('ALTER TABLE workflows ADD version INT DEFAULT 1;');
+    await runMigration('ALTER TABLE workflows ADD auth_token TEXT;');
+    await runMigration('ALTER TABLE workflows ADD alias VARCHAR(255);');
+    await runMigration('ALTER TABLE workflows ADD settings TEXT;');
+    await runMigration('ALTER TABLE workflow_runs ADD workflow_version INT DEFAULT 1;');
+    await runMigration('ALTER TABLE workflow_runs ADD run_version INT DEFAULT 1;');
+    await runMigration('ALTER TABLE workflow_runs ADD correlation_id VARCHAR(255);');
+    await runMigration('ALTER TABLE workflow_runs ADD variables TEXT;');
     // Seed default example if empty
     const projectCount = await activeDb.get('SELECT COUNT(*) as count FROM projects');
     const count = projectCount?.count ?? 0;

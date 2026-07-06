@@ -15,7 +15,8 @@ const workflows_1 = __importDefault(require("./routes/workflows"));
 const runs_1 = __importDefault(require("./routes/runs"));
 const queueWorker_1 = require("./queue/queueWorker");
 const triggerManager_1 = require("./triggers/triggerManager");
-dotenv_1.default.config();
+// Load .env from the backend folder regardless of where the process is started from
+dotenv_1.default.config({ path: path_1.default.join(__dirname, '..', '.env') });
 const app = (0, express_1.default)();
 function normalizePort(value) {
     if (value === undefined || value === null || value === '')
