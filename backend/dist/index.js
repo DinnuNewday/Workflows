@@ -37,12 +37,14 @@ function isPortAvailable(port) {
         tester.once('listening', () => {
             tester.close(() => resolve(true));
         });
-        tester.listen(port, '127.0.0.1');
+        // Probe on the default host so the check mirrors app.listen(port)
+        // and catches conflicts on IPv4/IPv6 bindings.
+        tester.listen(port);
     });
 }
 async function selectServerPort() {
     const envPort = normalizePort(process.env.PORT);
-    const defaultPorts = [3000, 5173, 3002];
+    const defaultPorts = [5173, 5174, 5175, 3000, 3002];
     const candidatePorts = Array.from(new Set([envPort, ...defaultPorts].filter((p) => p !== null)));
     const preferredPort = candidatePorts[0];
     for (const port of candidatePorts) {

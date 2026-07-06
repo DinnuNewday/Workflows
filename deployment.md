@@ -16,7 +16,7 @@ This guide documents the procedures for deploying the FlowOrchestra Workflow Orc
 Create a `.env` file in the `backend` folder to configure database adapters and server ports.
 
 ```ini
-PORT=3000
+PORT=5173
 NODE_ENV=production
 
 # Database Type: 'sqlite', 'postgres', or 'mssql'
@@ -30,7 +30,7 @@ DB_PATH=./data/workflows.db
 # DB_CONNECTION_STRING=Server=localhost;Database=workflow;User Id=sa;Password=your_password;Encrypt=false;
 ```
 
-If `PORT=3000` is already occupied at runtime, the backend now automatically falls back to `5173` and then `3002`.
+If `PORT=5173` is already occupied at runtime, the backend now automatically falls back to `3000` and then `3002`.
 
 ---
 
@@ -97,7 +97,7 @@ server {
 
     # Proxy all API requests to the PM2 Node.js backend
     location /api/ {
-        proxy_pass http://127.0.0.1:3000/api/;
+        proxy_pass http://127.0.0.1:5173/api/;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection 'upgrade';
