@@ -30,6 +30,8 @@ DB_PATH=./data/workflows.db
 # DB_CONNECTION_STRING=Server=localhost;Database=workflow;User Id=sa;Password=your_password;Encrypt=false;
 ```
 
+If `PORT=3000` is already occupied at runtime, the backend now automatically falls back to `5173` and then `3002`.
+
 ---
 
 ## 3. Production Build Process

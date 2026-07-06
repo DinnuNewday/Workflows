@@ -7,6 +7,7 @@ const express_1 = __importDefault(require("express"));
 const cors_1 = __importDefault(require("cors"));
 const path_1 = __importDefault(require("path"));
 const dotenv_1 = __importDefault(require("dotenv"));
+const net_1 = __importDefault(require("net"));
 const db_1 = require("./db");
 const projects_1 = __importDefault(require("./routes/projects"));
 const workflows_1 = __importDefault(require("./routes/workflows"));
@@ -15,7 +16,43 @@ const queueWorker_1 = require("./queue/queueWorker");
 const triggerManager_1 = require("./triggers/triggerManager");
 dotenv_1.default.config();
 const app = (0, express_1.default)();
-const PORT = process.env.PORT || 3000;
+function normalizePort(value) {
+    if (value === undefined || value === null || value === '')
+        return null;
+    const parsed = Number(value);
+    if (!Number.isInteger(parsed) || parsed <= 0 || parsed > 65535)
+        return null;
+    return parsed;
+}
+function isPortAvailable(port) {
+    return new Promise((resolve, reject) => {
+        const tester = net_1.default.createServer();
+        tester.once('error', (err) => {
+            if (err?.code === 'EADDRINUSE' || err?.code === 'EACCES') {
+                resolve(false);
+                return;
+            }
+            reject(err);
+        });
+        tester.once('listening', () => {
+            tester.close(() => resolve(true));
+        });
+        tester.listen(port, '127.0.0.1');
+    });
+}
+async function selectServerPort() {
+    const envPort = normalizePort(process.env.PORT);
+    const defaultPorts = [3000, 5173, 3002];
+    const candidatePorts = Array.from(new Set([envPort, ...defaultPorts].filter((p) => p !== null)));
+    const preferredPort = candidatePorts[0];
+    for (const port of candidatePorts) {
+        if (await isPortAvailable(port)) {
+            return { selectedPort: port, preferredPort, usedFallback: port !== preferredPort };
+        }
+        console.warn(`Port ${port} is already in use. Trying next fallback port...`);
+    }
+    throw new Error(`No available ports found in fallback list: ${candidatePorts.join(', ')}`);
+}
 app.use((0, cors_1.default)());
 app.use(express_1.default.json({ limit: '50mb' }));
 app.use(express_1.default.urlencoded({ limit: '50mb', extended: true }));
@@ -79,6 +116,15 @@ app.get('*', (req, res, next) => {
 // Initialization
 async function startServer() {
     try {
+        const { selectedPort, preferredPort, usedFallback } = await selectServerPort();
+        process.env.PORT = String(selectedPort);
+        process.env.APP_BASE_URL = `http://localhost:${selectedPort}`;
+        if (usedFallback) {
+            console.warn(`Port fallback engaged: switched from ${preferredPort} to ${selectedPort}.`);
+        }
+        else {
+            console.log(`Port selection: using preferred port ${selectedPort}.`);
+        }
         // 1. Initialize DB
         await (0, db_1.initDb)();
         // 2. Start Database Queue Worker
@@ -86,11 +132,11 @@ async function startServer() {
         // 3. Start triggers for active workflows
         await (0, triggerManager_1.initAllTriggers)();
         // 4. Start HTTP Server
-        app.listen(PORT, () => {
+        app.listen(selectedPort, () => {
             console.log(`=================================================`);
-            console.log(` Workflow Orchestrator running on port ${PORT} `);
-            console.log(` REST APIs: http://localhost:${PORT}/api `);
-            console.log(` Web App UI: http://localhost:${PORT} `);
+            console.log(` Workflow Orchestrator running on port ${selectedPort} `);
+            console.log(` REST APIs: http://localhost:${selectedPort}/api `);
+            console.log(` Web App UI: http://localhost:${selectedPort} `);
             console.log(`=================================================`);
         });
     }
