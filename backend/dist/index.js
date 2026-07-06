@@ -37,7 +37,9 @@ function isPortAvailable(port) {
         tester.once('listening', () => {
             tester.close(() => resolve(true));
         });
-        tester.listen(port, '127.0.0.1');
+        // Probe on the default host so the check mirrors app.listen(port)
+        // and catches conflicts on IPv4/IPv6 bindings.
+        tester.listen(port);
     });
 }
 async function selectServerPort() {
