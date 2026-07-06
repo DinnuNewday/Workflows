@@ -5,7 +5,17 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.executeNode = executeNode;
 const axios_1 = __importDefault(require("axios"));
+const https_1 = __importDefault(require("https"));
 const interpolator_1 = require("./interpolator");
+function normalizePemInput(value) {
+    // Support PEM provided as JSON/env-style escaped text ("-----BEGIN...\\n...")
+    // and normalize line endings for OpenSSL/Node consumption.
+    const trimmed = value.trim();
+    const unwrapped = (trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))
+        ? trimmed.slice(1, -1)
+        : trimmed;
+    return unwrapped.replace(/\\n/g, '\n').replace(/\r\n/g, '\n');
+}
 async function executeNode(node, context) {
     const nodeType = node.data?.type || node.type;
     const logs = [];
@@ -70,11 +80,31 @@ async function executeNode(node, context) {
                     }
                 }
                 logs.push(`Sending HTTP ${method || 'GET'} request to: ${url}`);
+                const isHttps = String(url).toLowerCase().startsWith('https://');
+                // Support enterprise/private certificates by allowing a custom CA cert per node.
+                // This avoids global TLS bypasses and keeps trust scoped to this request.
+                const tlsInsecure = config.tlsInsecure === true || String(config.tlsInsecure).toLowerCase() === 'true';
+                const caCertRaw = typeof config.caCert === 'string' ? normalizePemInput(config.caCert) : '';
+                const hasCustomCa = caCertRaw.length > 0;
+                let httpsAgent;
+                if (isHttps && (tlsInsecure || hasCustomCa)) {
+                    httpsAgent = new https_1.default.Agent({
+                        rejectUnauthorized: !tlsInsecure,
+                        ca: hasCustomCa ? caCertRaw : undefined
+                    });
+                    if (tlsInsecure) {
+                        logs.push('TLS verification disabled for this request (tlsInsecure=true).');
+                    }
+                    else if (hasCustomCa) {
+                        logs.push('Using custom CA certificate for TLS verification.');
+                    }
+                }
                 const response = await (0, axios_1.default)({
                     url,
                     method: method || 'GET',
                     headers: requestHeaders,
                     data: requestBody,
+                    httpsAgent,
                     timeout: 10000, // 10 seconds timeout
                     validateStatus: () => true // Allow handling non-200 statuses downstream
                 });
@@ -504,6 +534,9 @@ class Program {
         }
     }
     catch (error) {
+        if (error?.code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' || error?.message?.includes('unable to verify the first certificate')) {
+            logs.push('TLS certificate validation failed. Configure caCert with the server/intermediate CA certificate or use tlsInsecure only for non-production debugging.');
+        }
         logs.push(`Execution failed: ${error.message}`);
         return {
             status: 'failed',
