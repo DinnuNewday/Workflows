@@ -64,6 +64,7 @@ class PostgresDbWrapper {
 class MssqlDbWrapper {
     sql;
     config;
+    poolPromise = null;
     constructor() {
         this.sql = require('mssql');
         if (process.env.DB_CONNECTION_STRING) {
@@ -90,16 +91,30 @@ class MssqlDbWrapper {
             };
         }
     }
+    async getPool() {
+        if (!this.poolPromise) {
+            this.poolPromise = (async () => {
+                try {
+                    const pool = new this.sql.ConnectionPool(this.config);
+                    return await pool.connect();
+                }
+                catch (err) {
+                    this.poolPromise = null;
+                    throw err;
+                }
+            })();
+        }
+        return this.poolPromise;
+    }
     async execute(sqlQuery, params = []) {
-        await this.sql.connect(this.config);
-        const request = new this.sql.Request();
+        const pool = await this.getPool();
+        const request = pool.request();
         // Bind sequential parameters as @p1, @p2, etc.
         params.forEach((val, index) => {
             request.input(`p${index + 1}`, val);
         });
         const translated = translatePlaceholders(sqlQuery, 'mssql');
         const res = await request.query(translated);
-        await this.sql.close();
         return res;
     }
     async all(sql, params = []) {
@@ -125,10 +140,10 @@ class MssqlDbWrapper {
             .split(';')
             .map(s => s.trim())
             .filter(s => s.length > 0);
-        await this.sql.connect(this.config);
+        const pool = await this.getPool();
         for (const stmt of statements) {
             try {
-                const req = new this.sql.Request();
+                const req = pool.request();
                 await req.query(stmt);
             }
             catch (e) {
@@ -139,11 +154,9 @@ class MssqlDbWrapper {
                     /already exists|There is already an object/i.test(e?.message || '')) {
                     continue;
                 }
-                await this.sql.close();
                 throw e;
             }
         }
-        await this.sql.close();
     }
 }
 // Parse ADO.NET connection string into an mssql config object
