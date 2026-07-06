@@ -1,19 +1,10 @@
 "use strict";
-var __importDefault = (this && this.__importDefault) || function (mod) {
-    return (mod && mod.__esModule) ? mod : { "default": mod };
-};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.initDb = initDb;
 exports.getDb = getDb;
-const sqlite3_1 = __importDefault(require("sqlite3"));
-const sqlite_1 = require("sqlite");
-const path_1 = __importDefault(require("path"));
-const fs_1 = __importDefault(require("fs"));
 let activeDb = null;
-// Helper to translate SQLite '?' placeholders to Postgres '$1, $2' or MSSQL '@p1, @p2'
+// Helper to translate '?' placeholders to Postgres '$1, $2' or MSSQL '@p1, @p2'
 function translatePlaceholders(sql, type) {
-    if (type === 'sqlite')
-        return sql;
     if (type === 'postgres') {
         let index = 1;
         return sql.replace(/\?/g, () => `$${index++}`);
@@ -23,26 +14,6 @@ function translatePlaceholders(sql, type) {
         return sql.replace(/\?/g, () => `@p${index++}`);
     }
     return sql;
-}
-// Wrapper for SQLite
-class SqliteDbWrapper {
-    db;
-    constructor(db) {
-        this.db = db;
-    }
-    async all(sql, params = []) {
-        return this.db.all(sql, params);
-    }
-    async get(sql, params = []) {
-        return this.db.get(sql, params);
-    }
-    async run(sql, params = []) {
-        const res = await this.db.run(sql, params);
-        return { lastID: res.lastID, changes: res.changes };
-    }
-    async exec(sql) {
-        await this.db.exec(sql);
-    }
 }
 // Wrapper for PostgreSQL (loaded dynamically)
 class PostgresDbWrapper {
@@ -215,7 +186,7 @@ function parseMssqlEnvConnectionString(connStr) {
 async function initDb() {
     if (activeDb)
         return activeDb;
-    const dbType = (process.env.DB_TYPE || 'sqlite').toLowerCase();
+    const dbType = (process.env.DB_TYPE || 'mssql').toLowerCase();
     if (dbType === 'postgres' || dbType === 'postgresql') {
         activeDb = new PostgresDbWrapper();
     }
@@ -223,22 +194,7 @@ async function initDb() {
         activeDb = new MssqlDbWrapper();
     }
     else {
-        // Default SQLite
-        const dataDir = path_1.default.join(__dirname, '..', 'data');
-        const dbPath = process.env.DB_PATH
-            ? path_1.default.resolve(process.env.DB_PATH)
-            : path_1.default.join(dataDir, 'workflows.db');
-        const parentDir = path_1.default.dirname(dbPath);
-        if (!fs_1.default.existsSync(parentDir)) {
-            fs_1.default.mkdirSync(parentDir, { recursive: true });
-        }
-        const sqliteDb = await (0, sqlite_1.open)({
-            filename: dbPath,
-            driver: sqlite3_1.default.Database
-        });
-        // Enable foreign keys
-        await sqliteDb.run('PRAGMA foreign_keys = ON;');
-        activeDb = new SqliteDbWrapper(sqliteDb);
+        throw new Error(`Unsupported DB_TYPE: "${dbType}". Set DB_TYPE to 'mssql' or 'postgres' in your .env file.`);
     }
     // SQLite: Ensure queue_jobs schema has autoincrement integer primary key
     if (dbType === 'sqlite') {
