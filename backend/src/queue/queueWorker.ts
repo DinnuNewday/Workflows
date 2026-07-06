@@ -161,7 +161,7 @@ async function processQueue() {
     SELECT * FROM queue_jobs 
     WHERE status = 'queued' 
     ORDER BY created_at ASC 
-    LIMIT 1
+    OFFSET 0 ROWS FETCH NEXT 1 ROWS ONLY
   `);
 
   if (!job) {

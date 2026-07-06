@@ -77,6 +77,7 @@ class PostgresDbWrapper implements DbClient {
 class MssqlDbWrapper implements DbClient {
   private sql: any;
   private config: any;
+  private poolPromise: Promise<any> | null = null;
 
   constructor() {
     this.sql = require('mssql');
@@ -104,9 +105,23 @@ class MssqlDbWrapper implements DbClient {
     }
   }
 
+  private async getPool(): Promise<any> {
+    if (!this.poolPromise) {
+      this.poolPromise = (async () => {
+        try {
+          return await this.sql.connect(this.config);
+        } catch (err) {
+          this.poolPromise = null;
+          throw err;
+        }
+      })();
+    }
+    return this.poolPromise;
+  }
+
   private async execute(sqlQuery: string, params: any[] = []): Promise<any> {
-    await this.sql.connect(this.config);
-    const request = new this.sql.Request();
+    const pool = await this.getPool();
+    const request = pool.request();
     
     // Bind sequential parameters as @p1, @p2, etc.
     params.forEach((val, index) => {
@@ -115,7 +130,6 @@ class MssqlDbWrapper implements DbClient {
 
     const translated = translatePlaceholders(sqlQuery, 'mssql');
     const res = await request.query(translated);
-    await this.sql.close();
     return res;
   }
 
@@ -151,10 +165,10 @@ class MssqlDbWrapper implements DbClient {
       .map(s => s.trim())
       .filter(s => s.length > 0);
 
-    await this.sql.connect(this.config);
+    const pool = await this.getPool();
     for (const stmt of statements) {
       try {
-        const req = new this.sql.Request();
+        const req = pool.request();
         await req.query(stmt);
       } catch (e: any) {
         // Suppress "object already exists" errors from ALTER TABLE / CREATE TABLE
@@ -166,11 +180,9 @@ class MssqlDbWrapper implements DbClient {
         ) {
           continue;
         }
-        await this.sql.close();
         throw e;
       }
     }
-    await this.sql.close();
   }
 }
 

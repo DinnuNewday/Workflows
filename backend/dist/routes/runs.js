@@ -15,7 +15,7 @@ router.get('/', async (req, res) => {
       JOIN workflows w ON r.workflow_id = w.id
       JOIN projects p ON w.project_id = p.id
       ORDER BY r.started_at DESC
-      LIMIT 200
+      OFFSET 0 ROWS FETCH NEXT 200 ROWS ONLY
     `);
         res.json(runs.map(r => ({
             ...r,
@@ -48,7 +48,7 @@ router.get('/workflow/:workflowId', async (req, res) => {
 router.get('/audit', async (req, res) => {
     try {
         const db = (0, db_1.getDb)();
-        const audit = await db.all(`SELECT * FROM deleted_runs_audit ORDER BY deleted_at DESC LIMIT 200`);
+        const audit = await db.all(`SELECT * FROM deleted_runs_audit ORDER BY deleted_at DESC OFFSET 0 ROWS FETCH NEXT 200 ROWS ONLY`);
         res.json(audit.map(a => ({
             ...a,
             trigger_data: a.trigger_data ? JSON.parse(a.trigger_data) : null
