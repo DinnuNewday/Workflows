@@ -9,11 +9,10 @@ frontend/dist/
 
 # Local environment files
 .env
-.env.*
 backend/.env
-backend/.env.*
+backend/.env.local
 frontend/.env
-frontend/.env.*
+frontend/.env.local
 
 # Local databases and runtime data
 backend/data/*.db
