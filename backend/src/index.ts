@@ -11,7 +11,8 @@ import runsRouter from './routes/runs';
 import { startQueueWorker, triggerWorkflow } from './queue/queueWorker';
 import { initAllTriggers } from './triggers/triggerManager';
 
-dotenv.config();
+// Load .env from the backend folder regardless of where the process is started from
+dotenv.config({ path: path.join(__dirname, '..', '.env') });
 
 const app = express();
 
