@@ -14,8 +14,8 @@ export function NodeConfigurator({ node, onChange, onClose, onDelete, allNodes, 
   if (!node) return null;
 
   const type = node.data.type || 'api';
-  const label = node.data.label || 'Node';
-  const alias = node.data.alias || node.id;
+  const label = node.data.label !== undefined && node.data.label !== null ? node.data.label : 'Node';
+  const alias = node.data.alias !== undefined && node.data.alias !== null ? node.data.alias : node.id;
   const config = node.data.config || {};
 
   const handleConfigChange = (key: string, value: any) => {
@@ -300,6 +300,58 @@ export function NodeConfigurator({ node, onChange, onClose, onDelete, allNodes, 
                 placeholder={config.dbType === 'sqlite' ? './data/external.db' : 'postgresql://user:pass@localhost:5432/dbname'} 
               />
             </div>
+
+            {config.dbType !== 'sqlite' && (
+              <>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '16px' }}>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label">Authentication Type</label>
+                    <select 
+                      className="form-select" 
+                      value={config.authType || 'none'} 
+                      onChange={(e) => handleConfigChange('authType', e.target.value)}
+                    >
+                      <option value="none">Standard Connection String</option>
+                      <option value="sso">SSO / Auth Token</option>
+                    </select>
+                  </div>
+
+                  {config.authType === 'sso' && allNodes && allNodes.length > 0 ? (
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label">Inherit SSO Token From</label>
+                      <select 
+                        className="form-select"
+                        value={config.authSourceNodeId || ''}
+                        onChange={(e) => handleConfigChange('authSourceNodeId', e.target.value)}
+                      >
+                        <option value="">None (Custom Input)</option>
+                        {allNodes
+                          .filter((n: any) => n.id !== node.id && (n.data?.type === 'auth' || n.data?.type === 'api'))
+                          .map((n: any) => (
+                            <option key={n.id} value={n.id}>
+                              {n.data?.label || n.id}
+                            </option>
+                          ))
+                        }
+                      </select>
+                    </div>
+                  ) : <div />}
+                </div>
+
+                {config.authType === 'sso' && !config.authSourceNodeId && (
+                  <div className="form-group">
+                    <label className="form-label">SSO Token (Manual or Expression)</label>
+                    <input 
+                      type="text" 
+                      className="form-input" 
+                      value={config.token || ''} 
+                      onChange={(e) => handleConfigChange('token', e.target.value)} 
+                      placeholder="e.g. {{nodes.SSO_Step.output.data.token}}" 
+                    />
+                  </div>
+                )}
+              </>
+            )}
 
             <div className="form-group">
               <label className="form-label">
