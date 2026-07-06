@@ -296,6 +296,10 @@ router.post('/:runId/rerun', async (req, res) => {
     const run = await db.get('SELECT * FROM workflow_runs WHERE id = ?', [req.params.runId]);
     if (!run) return res.status(404).json({ error: 'Original run not found' });
 
+    if (run.status !== 'failed') {
+      return res.status(400).json({ error: 'Only runs with a "failed" status can be re-run.' });
+    }
+
     // Check if the existing workflow is active, otherwise prevent rerun
     const workflow = await db.get('SELECT * FROM workflows WHERE id = ?', [run.workflow_id]);
     if (!workflow) {

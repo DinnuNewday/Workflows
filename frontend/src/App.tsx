@@ -1899,15 +1899,17 @@ export default function App() {
                                 <td><span className={`badge badge-${run.status}`}>{run.status}</span></td>
                                 <td style={{ textAlign: 'right', paddingRight: '12px' }}>
                                   <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }} onClick={(e) => e.stopPropagation()}>
-                                    <button
-                                      title="Re-run with current workflow definition"
-                                      className="btn btn-secondary"
-                                      style={{ padding: '5px 10px', fontSize: '0.72rem', gap: '4px', color: 'var(--success)', borderColor: 'rgba(16,185,129,0.3)' }}
-                                      onClick={(e) => handleRerunRun(run, e)}
-                                    >
-                                      <RotateCcw size={12} />
-                                      Re-run
-                                    </button>
+                                    {run.status === 'failed' && (
+                                      <button
+                                        title="Re-run with current workflow definition"
+                                        className="btn btn-secondary"
+                                        style={{ padding: '5px 10px', fontSize: '0.72rem', gap: '4px', color: 'var(--success)', borderColor: 'rgba(16,185,129,0.3)' }}
+                                        onClick={(e) => handleRerunRun(run, e)}
+                                      >
+                                        <RotateCcw size={12} />
+                                        Re-run
+                                      </button>
+                                    )}
                                     <button
                                       title="Delete and archive this run to audit log"
                                       className="btn btn-secondary"
