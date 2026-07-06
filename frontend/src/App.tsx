@@ -40,6 +40,16 @@ export default function App() {
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [showAuditLog, setShowAuditLog] = useState(false);
 
+  // Pagination & Search States
+  const [runsTotal, setRunsTotal] = useState(0);
+  const [runsPage, setRunsPage] = useState(1);
+  const [runsLimit, setRunsLimit] = useState(50);
+  const [debouncedRunSearch, setDebouncedRunSearch] = useState('');
+
+  const [auditTotal, setAuditTotal] = useState(0);
+  const [auditPage, setAuditPage] = useState(1);
+  const [auditLimit, setAuditLimit] = useState(50);
+
   // Toast Stack State
   const [toasts, setToasts] = useState<{ id: string; message: string; type: 'success' | 'error' | 'info' }[]>([]);
 
@@ -266,11 +276,28 @@ export default function App() {
     }
   };
 
-  const fetchRuns = async (wId?: string) => {
+  const fetchRuns = async (wId?: string, pageNum = 1, pageSize = 50, searchStr = '', sortStr = 'date-desc') => {
     try {
       const url = wId ? `/api/runs/workflow/${wId}` : '/api/runs';
-      const res = await axios.get(url);
-      setRuns(res.data);
+      const res = await axios.get(url, {
+        params: {
+          page: pageNum,
+          limit: pageSize,
+          search: searchStr,
+          sort: sortStr
+        }
+      });
+      if (res.data && typeof res.data === 'object' && 'runs' in res.data) {
+        setRuns(res.data.runs);
+        setRunsTotal(res.data.total);
+        setRunsPage(res.data.page);
+        setRunsLimit(res.data.limit);
+      } else {
+        setRuns(res.data);
+        setRunsTotal(res.data.length);
+        setRunsPage(1);
+        setRunsLimit(50);
+      }
     } catch (err) {
       console.error('Error fetching runs:', err);
     }
@@ -322,6 +349,26 @@ export default function App() {
     }
   }, [page, inspectorFlowInstance, nodes]);
 
+  // Debounce search input and reset page number on search changes
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      setDebouncedRunSearch(runSearch);
+      setRunsPage(1);
+    }, 300);
+    return () => clearTimeout(handler);
+  }, [runSearch]);
+
+  // Centralized fetching for runs and audit logs
+  useEffect(() => {
+    if (page === 'runs') {
+      if (showAuditLog) {
+        fetchAuditLogs(auditPage, auditLimit);
+      } else {
+        fetchRuns(activeWorkflow?.id, runsPage, runsLimit, debouncedRunSearch, runSort);
+      }
+    }
+  }, [page, showAuditLog, activeWorkflow?.id, runsPage, runsLimit, debouncedRunSearch, runSort, auditPage, auditLimit]);
+
   // Navigations
   const handleSelectProject = (project: any) => {
     setActiveProject(project);
@@ -369,15 +416,31 @@ export default function App() {
 
   const handleViewWorkflowHistory = (workflow: any) => {
     setActiveWorkflow(workflow);
-    fetchRuns(workflow.id);
+    setRunsPage(1);
+    setRunSearch('');
     setShowAuditLog(false);
     setPage('runs');
   };
 
-  const fetchAuditLogs = async () => {
+  const fetchAuditLogs = async (pageNum = 1, pageSize = 50) => {
     try {
-      const res = await axios.get('/api/runs/audit');
-      setAuditLogs(res.data);
+      const res = await axios.get('/api/runs/audit', {
+        params: {
+          page: pageNum,
+          limit: pageSize
+        }
+      });
+      if (res.data && typeof res.data === 'object' && 'audit' in res.data) {
+        setAuditLogs(res.data.audit);
+        setAuditTotal(res.data.total);
+        setAuditPage(res.data.page);
+        setAuditLimit(res.data.limit);
+      } else {
+        setAuditLogs(res.data);
+        setAuditTotal(res.data.length);
+        setAuditPage(1);
+        setAuditLimit(50);
+      }
     } catch (err: any) {
       console.error('Error fetching audit logs:', err);
     }
@@ -393,7 +456,7 @@ export default function App() {
           await axios.post('/api/runs/bulk-delete', { runIds: selectedRunIds });
           showToast(`Successfully deleted ${selectedRunIds.length} runs.`, 'success');
           setSelectedRunIds([]);
-          fetchRuns(activeWorkflow?.id);
+          fetchRuns(activeWorkflow?.id, runsPage, runsLimit, debouncedRunSearch, runSort);
         } catch (err: any) {
           showToast('Bulk delete failed: ' + err.message, 'error');
         }
@@ -410,7 +473,7 @@ export default function App() {
         try {
           await axios.delete('/api/runs/' + run.id, { data: { reason: 'User deleted from runs history UI' } });
           showToast('Run deleted and archived to audit log.', 'success');
-          fetchRuns(activeWorkflow?.id);
+          fetchRuns(activeWorkflow?.id, runsPage, runsLimit, debouncedRunSearch, runSort);
         } catch (err: any) {
           showToast('Failed to delete run: ' + err.message, 'error');
         }
@@ -1020,7 +1083,7 @@ export default function App() {
             <li 
               className={`nav-item ${page === 'runs' && !activeWorkflow ? 'active' : ''}`}
               style={{ justifyContent: sidebarCollapsed ? 'center' : 'flex-start', padding: '10px' }}
-              onClick={() => { setActiveWorkflow(null); fetchRuns(); setPage('runs'); }}
+              onClick={() => { setActiveWorkflow(null); setRunsPage(1); setRunSearch(''); setPage('runs'); }}
               title={sidebarCollapsed ? "Global Runs Log" : undefined}
             >
               <History size={16} style={{ flexShrink: 0 }} />
@@ -1116,7 +1179,7 @@ export default function App() {
                             <div 
                               className={`nav-item ${page === 'runs' ? 'active' : ''}`} 
                               style={{ padding: '4px 8px', fontSize: '0.75rem', borderRadius: '4px', display: 'flex', alignItems: 'center', gap: '8px' }}
-                              onClick={() => { fetchRuns(w.id); setPage('runs'); }}
+                              onClick={() => { setActiveWorkflow(w); setRunsPage(1); setRunSearch(''); setPage('runs'); }}
                             >
                               <History size={12} />
                               <span>Runs History</span>
@@ -1720,25 +1783,7 @@ export default function App() {
             <div style={{ padding: '30px', overflowY: 'auto', flex: 1 }}>
               {/* Active Runs Table */}
               {!showAuditLog && (() => {
-                const filteredRuns = runs
-                  .filter((run) => {
-                    const idMatch = run.id.toLowerCase().includes(runSearch.toLowerCase());
-                    const wfMatch = (run.workflow_name || '').toLowerCase().includes(runSearch.toLowerCase());
-                    const statusMatch = (run.status || '').toLowerCase().includes(runSearch.toLowerCase());
-                    return idMatch || wfMatch || statusMatch;
-                  })
-                  .sort((a, b) => {
-                    if (runSort === 'date-desc') {
-                      return new Date(b.started_at).getTime() - new Date(a.started_at).getTime();
-                    } else if (runSort === 'date-asc') {
-                      return new Date(a.started_at).getTime() - new Date(b.started_at).getTime();
-                    } else if (runSort === 'status-asc') {
-                      return (a.status || '').localeCompare(b.status || '');
-                    } else if (runSort === 'status-desc') {
-                      return (b.status || '').localeCompare(a.status || '');
-                    }
-                    return 0;
-                  });
+                const filteredRuns = runs;
 
                 return (
                   <>
@@ -1827,12 +1872,19 @@ export default function App() {
                                     }}
                                   />
                                 </td>
-                                <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.78rem', color: 'var(--accent-light)' }}>
+                                <td title={run.id} style={{ fontFamily: 'var(--font-mono)', fontSize: '0.78rem', color: 'var(--accent-light)' }}>
                                   <div>{run.id.slice(0, 8)}...</div>
                                   <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', marginTop: '2px' }}>
                                     W-v{run.workflow_version || 1} | Run-v{run.run_version || 1}
                                   </div>
-                                  {isRerun && <div style={{ fontSize: '0.65rem', color: 'var(--warning)', marginTop: '2px' }}>↩ Re-run of {String(run.trigger_data._rerunOf).slice(0, 8)}</div>}
+                                  {isRerun && (
+                                    <div 
+                                      title={String(run.trigger_data._rerunOf)} 
+                                      style={{ fontSize: '0.65rem', color: 'var(--warning)', marginTop: '2px' }}
+                                    >
+                                      ↩ Re-run of {String(run.trigger_data._rerunOf).slice(0, 8)}
+                                    </div>
+                                  )}
                                 </td>
                                 <td><span style={{ fontWeight: 600 }}>{run.workflow_name}</span></td>
                                 <td>
@@ -1882,6 +1934,73 @@ export default function App() {
                         </tbody>
                       </table>
                     </div>
+                    {/* Pagination Controls */}
+                    {runsTotal > 0 && (
+                      <div className="pagination-container">
+                        <div className="pagination-info">
+                          Showing {Math.min((runsPage - 1) * runsLimit + 1, runsTotal)}–{Math.min(runsPage * runsLimit, runsTotal)} of {runsTotal} runs
+                        </div>
+                        <div className="pagination-controls">
+                          <button 
+                            className="pagination-btn" 
+                            disabled={runsPage === 1} 
+                            onClick={() => setRunsPage(prev => Math.max(prev - 1, 1))}
+                          >
+                            <ChevronLeft size={14} />
+                          </button>
+                          
+                          {/* Render page numbers dynamically */}
+                          {(() => {
+                            const totalPages = Math.ceil(runsTotal / runsLimit);
+                            const pages = [];
+                            const maxPagesToShow = 5;
+                            let startPage = Math.max(1, runsPage - Math.floor(maxPagesToShow / 2));
+                            let endPage = Math.min(totalPages, startPage + maxPagesToShow - 1);
+                            
+                            if (endPage - startPage + 1 < maxPagesToShow) {
+                              startPage = Math.max(1, endPage - maxPagesToShow + 1);
+                            }
+                            
+                            for (let p = startPage; p <= endPage; p++) {
+                              pages.push(
+                                <button
+                                  key={p}
+                                  className={`pagination-btn ${runsPage === p ? 'active' : ''}`}
+                                  onClick={() => setRunsPage(p)}
+                                >
+                                  {p}
+                                </button>
+                              );
+                            }
+                            return pages;
+                          })()}
+
+                          <button 
+                            className="pagination-btn" 
+                            disabled={runsPage >= Math.ceil(runsTotal / runsLimit)} 
+                            onClick={() => setRunsPage(prev => Math.min(prev + 1, Math.ceil(runsTotal / runsLimit)))}
+                          >
+                            <ChevronRight size={14} />
+                          </button>
+                        </div>
+                        <div className="pagination-select-container">
+                          <span>Show</span>
+                          <select 
+                            className="pagination-select" 
+                            value={runsLimit} 
+                            onChange={(e) => {
+                              setRunsLimit(Number(e.target.value));
+                              setRunsPage(1);
+                            }}
+                          >
+                            <option value={20}>20</option>
+                            <option value={50}>50</option>
+                            <option value={100}>100</option>
+                          </select>
+                          <span>per page</span>
+                        </div>
+                      </div>
+                    )}
                   </>
                 );
               })()}
@@ -1891,7 +2010,7 @@ export default function App() {
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
                     <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                      {auditLogs.length} archived deletion record{auditLogs.length !== 1 ? 's' : ''}
+                      {auditTotal} archived deletion record{auditTotal !== 1 ? 's' : ''}
                     </div>
                     {auditLogs.length > 0 && (
                       <button
@@ -1903,6 +2022,8 @@ export default function App() {
                           async () => {
                             await axios.delete('/api/runs/audit');
                             setAuditLogs([]);
+                            setAuditTotal(0);
+                            setAuditPage(1);
                             showToast('Audit log cleared.', 'success');
                           },
                           'Clear All'
@@ -1928,7 +2049,7 @@ export default function App() {
                       <tbody>
                         {auditLogs.map((a: any) => (
                           <tr key={a.id} style={{ opacity: 0.85 }}>
-                            <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.75rem', color: 'var(--text-muted)' }}>{a.original_run_id.slice(0, 16)}...</td>
+                            <td title={a.original_run_id} style={{ fontFamily: 'var(--font-mono)', fontSize: '0.75rem', color: 'var(--text-muted)' }}>{a.original_run_id.slice(0, 16)}...</td>
                             <td><span style={{ fontWeight: 600 }}>{a.workflow_name}</span></td>
                             <td style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>{a.project_name}</td>
                             <td><span className={`badge badge-${a.original_status}`}>{a.original_status}</span></td>
@@ -1950,6 +2071,73 @@ export default function App() {
                       </tbody>
                     </table>
                   </div>
+                  {/* Audit Pagination Controls */}
+                  {auditTotal > 0 && (
+                    <div className="pagination-container">
+                      <div className="pagination-info">
+                        Showing {Math.min((auditPage - 1) * auditLimit + 1, auditTotal)}–{Math.min(auditPage * auditLimit, auditTotal)} of {auditTotal} archived records
+                      </div>
+                      <div className="pagination-controls">
+                        <button 
+                          className="pagination-btn" 
+                          disabled={auditPage === 1} 
+                          onClick={() => setAuditPage(prev => Math.max(prev - 1, 1))}
+                        >
+                          <ChevronLeft size={14} />
+                        </button>
+                        
+                        {/* Render page numbers dynamically */}
+                        {(() => {
+                          const totalPages = Math.ceil(auditTotal / auditLimit);
+                          const pages = [];
+                          const maxPagesToShow = 5;
+                          let startPage = Math.max(1, auditPage - Math.floor(maxPagesToShow / 2));
+                          let endPage = Math.min(totalPages, startPage + maxPagesToShow - 1);
+                          
+                          if (endPage - startPage + 1 < maxPagesToShow) {
+                            startPage = Math.max(1, endPage - maxPagesToShow + 1);
+                          }
+                          
+                          for (let p = startPage; p <= endPage; p++) {
+                            pages.push(
+                              <button
+                                key={p}
+                                className={`pagination-btn ${auditPage === p ? 'active' : ''}`}
+                                onClick={() => setAuditPage(p)}
+                              >
+                                {p}
+                              </button>
+                            );
+                          }
+                          return pages;
+                        })()}
+
+                        <button 
+                          className="pagination-btn" 
+                          disabled={auditPage >= Math.ceil(auditTotal / auditLimit)} 
+                          onClick={() => setAuditPage(prev => Math.min(prev + 1, Math.ceil(auditTotal / auditLimit)))}
+                        >
+                          <ChevronRight size={14} />
+                        </button>
+                      </div>
+                      <div className="pagination-select-container">
+                        <span>Show</span>
+                        <select 
+                          className="pagination-select" 
+                          value={auditLimit} 
+                          onChange={(e) => {
+                            setAuditLimit(Number(e.target.value));
+                            setAuditPage(1);
+                          }}
+                        >
+                          <option value={20}>20</option>
+                          <option value={50}>50</option>
+                          <option value={100}>100</option>
+                        </select>
+                        <span>per page</span>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

@@ -9,18 +9,63 @@ const router = (0, express_1.Router)();
 router.get('/', async (req, res) => {
     try {
         const db = (0, db_1.getDb)();
-        const runs = await db.all(`
+        const page = parseInt(req.query.page) || 1;
+        const limit = parseInt(req.query.limit) || 50;
+        const offset = (page - 1) * limit;
+        const search = (req.query.search || '').trim();
+        const sort = req.query.sort || 'date-desc';
+        let whereClause = '';
+        const params = [];
+        if (search) {
+            whereClause = `
+        WHERE r.id LIKE ? 
+           OR w.name LIKE ? 
+           OR r.status LIKE ?
+      `;
+            const searchParam = `%${search}%`;
+            params.push(searchParam, searchParam, searchParam);
+        }
+        // Get total count
+        const countQuery = `
+      SELECT COUNT(*) as count
+      FROM workflow_runs r
+      JOIN workflows w ON r.workflow_id = w.id
+      JOIN projects p ON w.project_id = p.id
+      ${whereClause}
+    `;
+        const countRow = await db.get(countQuery, params);
+        const total = countRow?.count || 0;
+        // Sorting order
+        let orderBy = 'ORDER BY r.started_at DESC';
+        if (sort === 'date-asc') {
+            orderBy = 'ORDER BY r.started_at ASC';
+        }
+        else if (sort === 'status-asc') {
+            orderBy = 'ORDER BY r.status ASC, r.started_at DESC';
+        }
+        else if (sort === 'status-desc') {
+            orderBy = 'ORDER BY r.status DESC, r.started_at DESC';
+        }
+        // Runs query
+        const runsQuery = `
       SELECT r.*, w.name as workflow_name, p.id as project_id, p.name as project_name
       FROM workflow_runs r
       JOIN workflows w ON r.workflow_id = w.id
       JOIN projects p ON w.project_id = p.id
-      ORDER BY r.started_at DESC
-      OFFSET 0 ROWS FETCH NEXT 200 ROWS ONLY
-    `);
-        res.json(runs.map(r => ({
-            ...r,
-            trigger_data: r.trigger_data ? JSON.parse(r.trigger_data) : null
-        })));
+      ${whereClause}
+      ${orderBy}
+      OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+    `;
+        const runs = await db.all(runsQuery, [...params, offset, limit]);
+        res.json({
+            runs: runs.map(r => ({
+                ...r,
+                trigger_data: r.trigger_data ? JSON.parse(r.trigger_data) : null
+            })),
+            total,
+            page,
+            limit
+        });
     }
     catch (error) {
         res.status(500).json({ error: error.message });
@@ -30,15 +75,62 @@ router.get('/', async (req, res) => {
 router.get('/workflow/:workflowId', async (req, res) => {
     try {
         const db = (0, db_1.getDb)();
-        const runs = await db.all(`SELECT r.*, w.name as workflow_name 
-       FROM workflow_runs r
-       JOIN workflows w ON r.workflow_id = w.id
-       WHERE r.workflow_id = ? 
-       ORDER BY r.started_at DESC`, [req.params.workflowId]);
-        res.json(runs.map(r => ({
-            ...r,
-            trigger_data: r.trigger_data ? JSON.parse(r.trigger_data) : null
-        })));
+        const workflowId = req.params.workflowId;
+        const page = parseInt(req.query.page) || 1;
+        const limit = parseInt(req.query.limit) || 50;
+        const offset = (page - 1) * limit;
+        const search = (req.query.search || '').trim();
+        const sort = req.query.sort || 'date-desc';
+        let whereClause = 'WHERE r.workflow_id = ?';
+        const params = [workflowId];
+        if (search) {
+            whereClause += `
+        AND (r.id LIKE ? 
+          OR r.status LIKE ?
+          OR w.name LIKE ?)
+      `;
+            const searchParam = `%${search}%`;
+            params.push(searchParam, searchParam, searchParam);
+        }
+        // Get total count
+        const countQuery = `
+      SELECT COUNT(*) as count
+      FROM workflow_runs r
+      JOIN workflows w ON r.workflow_id = w.id
+      ${whereClause}
+    `;
+        const countRow = await db.get(countQuery, params);
+        const total = countRow?.count || 0;
+        // Sorting order
+        let orderBy = 'ORDER BY r.started_at DESC';
+        if (sort === 'date-asc') {
+            orderBy = 'ORDER BY r.started_at ASC';
+        }
+        else if (sort === 'status-asc') {
+            orderBy = 'ORDER BY r.status ASC, r.started_at DESC';
+        }
+        else if (sort === 'status-desc') {
+            orderBy = 'ORDER BY r.status DESC, r.started_at DESC';
+        }
+        // Runs query
+        const runsQuery = `
+      SELECT r.*, w.name as workflow_name
+      FROM workflow_runs r
+      JOIN workflows w ON r.workflow_id = w.id
+      ${whereClause}
+      ${orderBy}
+      OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+    `;
+        const runs = await db.all(runsQuery, [...params, offset, limit]);
+        res.json({
+            runs: runs.map(r => ({
+                ...r,
+                trigger_data: r.trigger_data ? JSON.parse(r.trigger_data) : null
+            })),
+            total,
+            page,
+            limit
+        });
     }
     catch (error) {
         res.status(500).json({ error: error.message });
@@ -48,11 +140,21 @@ router.get('/workflow/:workflowId', async (req, res) => {
 router.get('/audit', async (req, res) => {
     try {
         const db = (0, db_1.getDb)();
-        const audit = await db.all(`SELECT * FROM deleted_runs_audit ORDER BY deleted_at DESC OFFSET 0 ROWS FETCH NEXT 200 ROWS ONLY`);
-        res.json(audit.map(a => ({
-            ...a,
-            trigger_data: a.trigger_data ? JSON.parse(a.trigger_data) : null
-        })));
+        const page = parseInt(req.query.page) || 1;
+        const limit = parseInt(req.query.limit) || 50;
+        const offset = (page - 1) * limit;
+        const countRow = await db.get(`SELECT COUNT(*) as count FROM deleted_runs_audit`);
+        const total = countRow?.count || 0;
+        const audit = await db.all(`SELECT * FROM deleted_runs_audit ORDER BY deleted_at DESC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`, [offset, limit]);
+        res.json({
+            audit: audit.map(a => ({
+                ...a,
+                trigger_data: a.trigger_data ? JSON.parse(a.trigger_data) : null
+            })),
+            total,
+            page,
+            limit
+        });
     }
     catch (error) {
         res.status(500).json({ error: error.message });

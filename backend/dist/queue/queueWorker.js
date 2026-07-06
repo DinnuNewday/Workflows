@@ -30,6 +30,10 @@ async function triggerWorkflow(workflowId, triggerData, options) {
     if (!workflow) {
         throw new Error('Workflow not found');
     }
+    const allowInactive = options?.allowInactive ?? false;
+    if (workflow.active !== 1 && !allowInactive) {
+        throw new Error(`Workflow is currently inactive and cannot be automatically triggered`);
+    }
     const workflowVersion = options?.workflowVersion ?? workflow.version ?? 1;
     const runVersion = options?.runVersion ?? 1;
     const correlationId = options?.correlationId ?? (0, uuid_1.v4)();

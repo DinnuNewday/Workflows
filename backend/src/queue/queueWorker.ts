@@ -22,7 +22,7 @@ function sanitizeIdentifier(name: string): string {
 export async function triggerWorkflow(
   workflowId: string, 
   triggerData: any,
-  options?: { workflowVersion?: number; runVersion?: number; correlationId?: string }
+  options?: { workflowVersion?: number; runVersion?: number; correlationId?: string; allowInactive?: boolean }
 ): Promise<string> {
   const db = getDb();
   const runId = uuidv4();
@@ -31,6 +31,11 @@ export async function triggerWorkflow(
   const workflow = await db.get('SELECT * FROM workflows WHERE id = ?', [workflowId]);
   if (!workflow) {
     throw new Error('Workflow not found');
+  }
+
+  const allowInactive = options?.allowInactive ?? false;
+  if (workflow.active !== 1 && !allowInactive) {
+    throw new Error(`Workflow is currently inactive and cannot be automatically triggered`);
   }
 
   const workflowVersion = options?.workflowVersion ?? workflow.version ?? 1;

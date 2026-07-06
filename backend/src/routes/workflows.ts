@@ -246,7 +246,7 @@ router.put('/:id/toggle', async (req, res) => {
 router.post('/:id/trigger', async (req, res) => {
   try {
     const payload = req.body || {};
-    const runId = await triggerWorkflow(req.params.id, payload);
+    const runId = await triggerWorkflow(req.params.id, payload, { allowInactive: true });
     res.json({ message: 'Workflow triggered successfully', runId });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
