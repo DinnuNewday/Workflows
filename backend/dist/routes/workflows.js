@@ -287,8 +287,8 @@ router.post('/:id/duplicate', async (req, res) => {
             return res.status(404).json({ error: 'Workflow not found' });
         }
         const id = (0, uuid_1.v4)();
-        await db.run(`INSERT INTO workflows (id, project_id, name, description, trigger_type, trigger_config, nodes, edges, active, settings) 
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
+        await db.run(`INSERT INTO workflows (id, project_id, name, description, trigger_type, trigger_config, nodes, edges, active, settings, version, input_schema, result_schema, auth_token, alias, created_at, updated_at) 
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`, [
             id,
             existing.project_id,
             `${existing.name} (Copy)`,
@@ -298,8 +298,16 @@ router.post('/:id/duplicate', async (req, res) => {
             existing.nodes,
             existing.edges,
             0, // inactive by default
-            existing.settings
+            existing.settings,
+            1, // version 1
+            existing.input_schema,
+            existing.result_schema,
+            existing.auth_token,
+            existing.alias ? `${existing.alias}-copy` : null
         ]);
+        // Initial version snapshot for the cloned workflow
+        await db.run(`INSERT INTO workflow_versions (id, workflow_id, version, nodes, edges, trigger_config, created_at) 
+       VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`, [(0, uuid_1.v4)(), id, 1, existing.nodes, existing.edges, existing.trigger_config]);
         const duplicated = await db.get('SELECT * FROM workflows WHERE id = ?', [id]);
         res.status(201).json({
             ...duplicated,
