@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-process.env.DB_PATH = './data/test_error.db';
+// DB config is loaded from .env
 const db_1 = require("./db");
 const queueWorker_1 = require("./queue/queueWorker");
 const uuid_1 = require("uuid");

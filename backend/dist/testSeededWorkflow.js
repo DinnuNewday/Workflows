@@ -18,7 +18,7 @@ async function testSeeded() {
     const flowId = 'leads-workflow';
     const runId = await (0, queueWorker_1.triggerWorkflow)(flowId, {});
     console.log(`Triggered seeded workflow run with ID: ${runId}`);
-    console.log('Waiting 10 seconds for loop nodes to query public API and insert into SQLite...');
+    console.log('Waiting 10 seconds for loop nodes to query public API and insert into MSSQL...');
     await new Promise(resolve => setTimeout(resolve, 10000));
     // Inspect the runs status
     const runState = await db.get('SELECT status FROM workflow_runs WHERE id = ?', [runId]);
