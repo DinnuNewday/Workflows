@@ -107,17 +107,28 @@ class MssqlDbWrapper implements DbClient {
 
   constructor() {
     this.sql = require('mssql');
-    this.config = process.env.DB_CONNECTION_STRING || {
-      server: process.env.DB_HOST || 'localhost',
-      port: Number(process.env.DB_PORT) || 1433,
-      user: process.env.DB_USER || 'sa',
-      password: process.env.DB_PASSWORD || 'Password123',
-      database: process.env.DB_DATABASE || 'workflow',
-      options: {
-        encrypt: false,
-        trustServerCertificate: true
-      }
-    };
+    if (process.env.DB_CONNECTION_STRING) {
+      // Parse ADO.NET-style connection string into mssql config object
+      this.config = parseMssqlEnvConnectionString(process.env.DB_CONNECTION_STRING);
+    } else {
+      const password = process.env.DB_PASSWORD ?? '';
+      this.config = {
+        server: process.env.DB_HOST || 'localhost',
+        port: Number(process.env.DB_PORT) || 1433,
+        database: process.env.DB_DATABASE || 'workflow',
+        authentication: {
+          type: 'default',
+          options: {
+            userName: process.env.DB_USER || 'sa',
+            password
+          }
+        },
+        options: {
+          encrypt: false,
+          trustServerCertificate: true
+        }
+      };
+    }
   }
 
   private async execute(sqlQuery: string, params: any[] = []): Promise<any> {
@@ -154,11 +165,77 @@ class MssqlDbWrapper implements DbClient {
   }
 
   async exec(sql: string): Promise<void> {
+    // Convert "CREATE TABLE IF NOT EXISTS tablename" to MSSQL-compatible form
+    const mssqlSql = sql.replace(
+      /CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+(\w+)\s*\(/gi,
+      (_match, tableName) =>
+        `IF OBJECT_ID('${tableName}', 'U') IS NULL CREATE TABLE ${tableName} (`
+    );
+
+    // Split by semicolons and execute individually so failures don't abort the batch
+    const statements = mssqlSql
+      .split(';')
+      .map(s => s.trim())
+      .filter(s => s.length > 0);
+
     await this.sql.connect(this.config);
-    const request = new this.sql.Request();
-    await request.batch(sql);
+    for (const stmt of statements) {
+      try {
+        const req = new this.sql.Request();
+        await req.query(stmt);
+      } catch (e: any) {
+        // Suppress "object already exists" errors from ALTER TABLE / CREATE TABLE
+        if (
+          e?.number === 2705 || // duplicate column name
+          e?.number === 2714 || // object already exists
+          e?.number === 4902 || // cannot find table (ALTER on missing table)
+          /already exists|There is already an object/i.test(e?.message || '')
+        ) {
+          continue;
+        }
+        await this.sql.close();
+        throw e;
+      }
+    }
     await this.sql.close();
   }
+}
+
+// Parse ADO.NET connection string into an mssql config object
+function parseMssqlEnvConnectionString(connStr: string): any {
+  const pairs: Record<string, string> = {};
+  connStr.split(';').forEach(part => {
+    const idx = part.indexOf('=');
+    if (idx > 0) {
+      pairs[part.slice(0, idx).trim().toLowerCase()] = part.slice(idx + 1).trim();
+    }
+  });
+  const server = pairs['server'] || pairs['data source'] || 'localhost';
+  const database = pairs['initial catalog'] || pairs['database'] || 'workflow';
+  const userName = pairs['user id'] || pairs['uid'] || pairs['user'] || '';
+  const password = pairs['password'] || pairs['pwd'] || '';
+  const integratedSecurity = ['true', 'sspi'].includes((pairs['integrated security'] || '').toLowerCase());
+  const trustServerCertificate = ['true', 'yes'].includes((pairs['trustservercertificate'] || '').toLowerCase());
+  const port = parseInt(pairs['port'] || '') || undefined;
+  const config: any = {
+    server,
+    database,
+    port,
+    options: { trustServerCertificate: trustServerCertificate || true, encrypt: false }
+  };
+  if (integratedSecurity) {
+    config.authentication = {
+      type: 'ntlm',
+      options: {
+        domain: pairs['domain'] || process.env.USERDOMAIN || '',
+        userName: userName || process.env.USERNAME || '',
+        password: password || process.env.MSSQL_PASSWORD || ''
+      }
+    };
+  } else {
+    config.authentication = { type: 'default', options: { userName, password } };
+  }
+  return config;
 }
 
 export async function initDb(): Promise<DbClient> {
