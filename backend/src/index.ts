@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import path from 'path';
+import fs from 'fs';
 import dotenv from 'dotenv';
 import net from 'net';
 import { initDb, getDb } from './db';
@@ -119,12 +120,20 @@ app.post('/api/:project/:workflowname', async (req, res) => {
 
 // Serve frontend static assets in production
 const frontendDistPath = path.join(__dirname, '..', '..', 'frontend', 'dist');
+if (!fs.existsSync(frontendDistPath)) {
+  console.warn(`WARNING: Frontend dist folder not found at ${frontendDistPath}. Run 'npm run build' to compile the frontend.`);
+}
 app.use(express.static(frontendDistPath));
 
 // Fallback to SPA Index for non-API requests
 app.get('*', (req, res, next) => {
   if (req.path.startsWith('/api')) {
     return next();
+  }
+  // Skip fallback for asset requests (files with extensions like .js, .css, .png)
+  // so they get a proper 404 instead of index.html with wrong MIME type
+  if (path.extname(req.path)) {
+    return res.status(404).send('Asset not found.');
   }
   res.sendFile(path.join(frontendDistPath, 'index.html'), (err) => {
     if (err) {
