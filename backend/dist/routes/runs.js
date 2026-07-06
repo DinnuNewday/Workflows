@@ -46,6 +46,30 @@ router.get('/', async (req, res) => {
         else if (sort === 'status-desc') {
             orderBy = 'ORDER BY r.status DESC, r.started_at DESC';
         }
+        else if (sort === 'workflow-asc') {
+            orderBy = 'ORDER BY w.name ASC, r.started_at DESC';
+        }
+        else if (sort === 'workflow-desc') {
+            orderBy = 'ORDER BY w.name DESC, r.started_at DESC';
+        }
+        else if (sort === 'run-asc') {
+            orderBy = 'ORDER BY r.id ASC';
+        }
+        else if (sort === 'run-desc') {
+            orderBy = 'ORDER BY r.id DESC';
+        }
+        else if (sort === 'trigger-asc') {
+            orderBy = 'ORDER BY r.trigger_type ASC, r.started_at DESC';
+        }
+        else if (sort === 'trigger-desc') {
+            orderBy = 'ORDER BY r.trigger_type DESC, r.started_at DESC';
+        }
+        else if (sort === 'duration-asc') {
+            orderBy = 'ORDER BY CASE WHEN r.completed_at IS NULL THEN 1 ELSE 0 END, (CAST(r.completed_at AS float) - CAST(r.started_at AS float)) ASC';
+        }
+        else if (sort === 'duration-desc') {
+            orderBy = 'ORDER BY CASE WHEN r.completed_at IS NULL THEN 1 ELSE 0 END, (CAST(r.completed_at AS float) - CAST(r.started_at AS float)) DESC';
+        }
         // Runs query
         const runsQuery = `
       SELECT r.*, w.name as workflow_name, p.id as project_id, p.name as project_name
@@ -112,6 +136,30 @@ router.get('/workflow/:workflowId', async (req, res) => {
         else if (sort === 'status-desc') {
             orderBy = 'ORDER BY r.status DESC, r.started_at DESC';
         }
+        else if (sort === 'workflow-asc') {
+            orderBy = 'ORDER BY w.name ASC, r.started_at DESC';
+        }
+        else if (sort === 'workflow-desc') {
+            orderBy = 'ORDER BY w.name DESC, r.started_at DESC';
+        }
+        else if (sort === 'run-asc') {
+            orderBy = 'ORDER BY r.id ASC';
+        }
+        else if (sort === 'run-desc') {
+            orderBy = 'ORDER BY r.id DESC';
+        }
+        else if (sort === 'trigger-asc') {
+            orderBy = 'ORDER BY r.trigger_type ASC, r.started_at DESC';
+        }
+        else if (sort === 'trigger-desc') {
+            orderBy = 'ORDER BY r.trigger_type DESC, r.started_at DESC';
+        }
+        else if (sort === 'duration-asc') {
+            orderBy = 'ORDER BY CASE WHEN r.completed_at IS NULL THEN 1 ELSE 0 END, (CAST(r.completed_at AS float) - CAST(r.started_at AS float)) ASC';
+        }
+        else if (sort === 'duration-desc') {
+            orderBy = 'ORDER BY CASE WHEN r.completed_at IS NULL THEN 1 ELSE 0 END, (CAST(r.completed_at AS float) - CAST(r.started_at AS float)) DESC';
+        }
         // Runs query
         const runsQuery = `
       SELECT r.*, w.name as workflow_name
@@ -142,10 +190,54 @@ router.get('/audit', async (req, res) => {
         const db = (0, db_1.getDb)();
         const page = parseInt(req.query.page) || 1;
         const limit = parseInt(req.query.limit) || 50;
+        const search = req.query.search || '';
+        const sort = req.query.sort || 'deleted-desc';
         const offset = (page - 1) * limit;
-        const countRow = await db.get(`SELECT COUNT(*) as count FROM deleted_runs_audit`);
+        let orderBy = 'deleted_at DESC';
+        if (sort === 'deleted-asc')
+            orderBy = 'deleted_at ASC';
+        if (sort === 'workflow-asc')
+            orderBy = 'workflow_name ASC';
+        if (sort === 'workflow-desc')
+            orderBy = 'workflow_name DESC';
+        if (sort === 'status-asc')
+            orderBy = 'original_status ASC';
+        if (sort === 'status-desc')
+            orderBy = 'original_status DESC';
+        if (sort === 'project-asc')
+            orderBy = 'project_name ASC';
+        if (sort === 'project-desc')
+            orderBy = 'project_name DESC';
+        if (sort === 'run-asc')
+            orderBy = 'original_run_id ASC';
+        if (sort === 'run-desc')
+            orderBy = 'original_run_id DESC';
+        if (sort === 'steps-asc')
+            orderBy = 'step_count ASC';
+        if (sort === 'steps-desc')
+            orderBy = 'step_count DESC';
+        if (sort === 'started-asc')
+            orderBy = 'original_started_at ASC';
+        if (sort === 'started-desc')
+            orderBy = 'original_started_at DESC';
+        if (sort === 'reason-asc')
+            orderBy = 'deleted_reason ASC';
+        if (sort === 'reason-desc')
+            orderBy = 'deleted_reason DESC';
+        let countQuery = 'SELECT COUNT(*) as count FROM deleted_runs_audit';
+        let dataQuery = 'SELECT * FROM deleted_runs_audit';
+        const params = [];
+        if (search.trim()) {
+            const filter = ` WHERE original_run_id LIKE ? OR workflow_name LIKE ? OR project_name LIKE ? OR deleted_reason LIKE ?`;
+            countQuery += filter;
+            dataQuery += filter;
+            const match = `%${search}%`;
+            params.push(match, match, match, match);
+        }
+        dataQuery += ` ORDER BY ${orderBy} OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`;
+        const countRow = await db.get(countQuery, params);
         const total = countRow?.count || 0;
-        const audit = await db.all(`SELECT * FROM deleted_runs_audit ORDER BY deleted_at DESC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`, [offset, limit]);
+        const audit = await db.all(dataQuery, [...params, offset, limit]);
         res.json({
             audit: audit.map(a => ({
                 ...a,

@@ -13,7 +13,7 @@ import axios from 'axios';
 import { 
   Folder, Plus, Trash2, ArrowLeft, Send, Database, GitBranch, RefreshCw, 
   Key, Settings, Play, History, Activity, AlertCircle, CheckCircle, Copy, Terminal, Save, Undo, Redo, Clock,
-  Sun, Moon, ChevronLeft, ChevronRight, RotateCcw, ShieldAlert, Lock, Unlock
+  Sun, Moon, ChevronLeft, ChevronRight, RotateCcw, ShieldAlert, Lock, Unlock, Square
 } from 'lucide-react';
 import { CustomNode } from './components/CustomNode';
 import { NodeConfigurator } from './components/NodeConfigurator';
@@ -49,6 +49,10 @@ export default function App() {
   const [auditTotal, setAuditTotal] = useState(0);
   const [auditPage, setAuditPage] = useState(1);
   const [auditLimit, setAuditLimit] = useState(50);
+  const [auditSearch, setAuditSearch] = useState('');
+  const [debouncedAuditSearch, setDebouncedAuditSearch] = useState('');
+  const [auditSort, setAuditSort] = useState('deleted-desc');
+  const [projectSort, setProjectSort] = useState('name-asc');
 
   // Toast Stack State
   const [toasts, setToasts] = useState<{ id: string; message: string; type: 'success' | 'error' | 'info' }[]>([]);
@@ -358,16 +362,178 @@ export default function App() {
     return () => clearTimeout(handler);
   }, [runSearch]);
 
+  // Debounce audit search input and reset page number on search changes
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      setDebouncedAuditSearch(auditSearch);
+      setAuditPage(1);
+    }, 300);
+    return () => clearTimeout(handler);
+  }, [auditSearch]);
+
   // Centralized fetching for runs and audit logs
   useEffect(() => {
     if (page === 'runs') {
       if (showAuditLog) {
-        fetchAuditLogs(auditPage, auditLimit);
+        fetchAuditLogs(auditPage, auditLimit, debouncedAuditSearch, auditSort);
       } else {
         fetchRuns(activeWorkflow?.id, runsPage, runsLimit, debouncedRunSearch, runSort);
       }
     }
-  }, [page, showAuditLog, activeWorkflow?.id, runsPage, runsLimit, debouncedRunSearch, runSort, auditPage, auditLimit]);
+  }, [page, showAuditLog, activeWorkflow?.id, runsPage, runsLimit, debouncedRunSearch, runSort, auditPage, auditLimit, debouncedAuditSearch, auditSort]);
+
+  // Column Level Sorting Handlers
+  const getSortIndicator = (field: 'workflow' | 'date' | 'status' | 'run' | 'trigger' | 'duration', currentSort: string) => {
+    if (field === 'date') {
+      if (currentSort === 'date-desc') return ' ▼';
+      if (currentSort === 'date-asc') return ' ▲';
+    }
+    if (field === 'workflow') {
+      if (currentSort === 'workflow-desc') return ' ▼';
+      if (currentSort === 'workflow-asc') return ' ▲';
+    }
+    if (field === 'status') {
+      if (currentSort === 'status-desc') return ' ▼';
+      if (currentSort === 'status-asc') return ' ▲';
+    }
+    if (field === 'run') {
+      if (currentSort === 'run-desc') return ' ▼';
+      if (currentSort === 'run-asc') return ' ▲';
+    }
+    if (field === 'trigger') {
+      if (currentSort === 'trigger-desc') return ' ▼';
+      if (currentSort === 'trigger-asc') return ' ▲';
+    }
+    if (field === 'duration') {
+      if (currentSort === 'duration-desc') return ' ▼';
+      if (currentSort === 'duration-asc') return ' ▲';
+    }
+    return ' ↕';
+  };
+
+  const getAuditSortIndicator = (field: 'workflow' | 'project' | 'status' | 'deleted' | 'run' | 'steps' | 'started' | 'reason', currentSort: string) => {
+    if (field === 'deleted') {
+      if (currentSort === 'deleted-desc') return ' ▼';
+      if (currentSort === 'deleted-asc') return ' ▲';
+    }
+    if (field === 'workflow') {
+      if (currentSort === 'workflow-desc') return ' ▼';
+      if (currentSort === 'workflow-asc') return ' ▲';
+    }
+    if (field === 'project') {
+      if (currentSort === 'project-desc') return ' ▼';
+      if (currentSort === 'project-asc') return ' ▲';
+    }
+    if (field === 'status') {
+      if (currentSort === 'status-desc') return ' ▼';
+      if (currentSort === 'status-asc') return ' ▲';
+    }
+    if (field === 'run') {
+      if (currentSort === 'run-desc') return ' ▼';
+      if (currentSort === 'run-asc') return ' ▲';
+    }
+    if (field === 'steps') {
+      if (currentSort === 'steps-desc') return ' ▼';
+      if (currentSort === 'steps-asc') return ' ▲';
+    }
+    if (field === 'started') {
+      if (currentSort === 'started-desc') return ' ▼';
+      if (currentSort === 'started-asc') return ' ▲';
+    }
+    if (field === 'reason') {
+      if (currentSort === 'reason-desc') return ' ▼';
+      if (currentSort === 'reason-asc') return ' ▲';
+    }
+    return ' ↕';
+  };
+
+  const handleToggleRunSort = (field: string) => {
+    if (field === 'date') {
+      setRunSort(prev => prev === 'date-desc' ? 'date-asc' : 'date-desc');
+      setRunsPage(1);
+    } else if (field === 'workflow') {
+      setRunSort(prev => prev === 'workflow-asc' ? 'workflow-desc' : 'workflow-asc');
+      setRunsPage(1);
+    } else if (field === 'status') {
+      setRunSort(prev => prev === 'status-asc' ? 'status-desc' : 'status-asc');
+      setRunsPage(1);
+    } else if (field === 'run') {
+      setRunSort(prev => prev === 'run-asc' ? 'run-desc' : 'run-asc');
+      setRunsPage(1);
+    } else if (field === 'trigger') {
+      setRunSort(prev => prev === 'trigger-asc' ? 'trigger-desc' : 'trigger-asc');
+      setRunsPage(1);
+    } else if (field === 'duration') {
+      setRunSort(prev => prev === 'duration-asc' ? 'duration-desc' : 'duration-asc');
+      setRunsPage(1);
+    }
+  };
+
+  const handleToggleAuditSort = (field: string) => {
+    if (field === 'deleted') {
+      setAuditSort(prev => prev === 'deleted-desc' ? 'deleted-asc' : 'deleted-desc');
+      setAuditPage(1);
+    } else if (field === 'workflow') {
+      setAuditSort(prev => prev === 'workflow-asc' ? 'workflow-desc' : 'workflow-asc');
+      setAuditPage(1);
+    } else if (field === 'project') {
+      setAuditSort(prev => prev === 'project-asc' ? 'project-desc' : 'project-asc');
+      setAuditPage(1);
+    } else if (field === 'status') {
+      setAuditSort(prev => prev === 'status-asc' ? 'status-desc' : 'status-asc');
+      setAuditPage(1);
+    } else if (field === 'run') {
+      setAuditSort(prev => prev === 'run-asc' ? 'run-desc' : 'run-asc');
+      setAuditPage(1);
+    } else if (field === 'steps') {
+      setAuditSort(prev => prev === 'steps-asc' ? 'steps-desc' : 'steps-asc');
+      setAuditPage(1);
+    } else if (field === 'started') {
+      setAuditSort(prev => prev === 'started-asc' ? 'started-desc' : 'started-asc');
+      setAuditPage(1);
+    } else if (field === 'reason') {
+      setAuditSort(prev => prev === 'reason-asc' ? 'reason-desc' : 'reason-asc');
+      setAuditPage(1);
+    }
+  };
+
+  const getProjectSortIndicator = (field: 'name' | 'desc' | 'created' | 'updated' | 'status', currentSort: string) => {
+    if (field === 'name') {
+      if (currentSort === 'name-desc') return ' ▼';
+      if (currentSort === 'name-asc') return ' ▲';
+    }
+    if (field === 'desc') {
+      if (currentSort === 'desc-desc') return ' ▼';
+      if (currentSort === 'desc-asc') return ' ▲';
+    }
+    if (field === 'created') {
+      if (currentSort === 'created-desc') return ' ▼';
+      if (currentSort === 'created-asc') return ' ▲';
+    }
+    if (field === 'updated') {
+      if (currentSort === 'updated-desc') return ' ▼';
+      if (currentSort === 'updated-asc') return ' ▲';
+    }
+    if (field === 'status') {
+      if (currentSort === 'status-desc') return ' ▼';
+      if (currentSort === 'status-asc') return ' ▲';
+    }
+    return ' ↕';
+  };
+
+  const handleToggleProjectSort = (field: string) => {
+    if (field === 'name') {
+      setProjectSort(prev => prev === 'name-asc' ? 'name-desc' : 'name-asc');
+    } else if (field === 'desc') {
+      setProjectSort(prev => prev === 'desc-asc' ? 'desc-desc' : 'desc-asc');
+    } else if (field === 'created') {
+      setProjectSort(prev => prev === 'created-desc' ? 'created-asc' : 'created-desc');
+    } else if (field === 'updated') {
+      setProjectSort(prev => prev === 'updated-desc' ? 'updated-asc' : 'updated-desc');
+    } else if (field === 'status') {
+      setProjectSort(prev => prev === 'status-asc' ? 'status-desc' : 'status-asc');
+    }
+  };
 
   // Navigations
   const handleSelectProject = (project: any) => {
@@ -422,12 +588,14 @@ export default function App() {
     setPage('runs');
   };
 
-  const fetchAuditLogs = async (pageNum = 1, pageSize = 50) => {
+  const fetchAuditLogs = async (pageNum = 1, pageSize = 50, searchStr = '', sortStr = 'deleted-desc') => {
     try {
       const res = await axios.get('/api/runs/audit', {
         params: {
           page: pageNum,
-          limit: pageSize
+          limit: pageSize,
+          search: searchStr,
+          sort: sortStr
         }
       });
       if (res.data && typeof res.data === 'object' && 'audit' in res.data) {
@@ -590,7 +758,8 @@ export default function App() {
         result_schema: editingConfigWf.result_schema,
         alias: editingConfigWf.alias,
         auth_token: editingConfigWf.auth_token,
-        settings: editingConfigWf.settings
+        settings: editingConfigWf.settings,
+        active: editingConfigWf.active
       });
       showToast('Workflow configuration updated successfully!', 'success');
       
@@ -1040,10 +1209,31 @@ export default function App() {
     };
   }, [page, activeRunId, inspectorRun]);
 
-  const filteredProjects = projects.filter(p => 
-    p.name.toLowerCase().includes(projectSearch.toLowerCase()) || 
-    (p.description || '').toLowerCase().includes(projectSearch.toLowerCase())
-  );
+  const filteredProjects = projects
+    .filter(p => 
+      p.name.toLowerCase().includes(projectSearch.toLowerCase()) || 
+      (p.description || '').toLowerCase().includes(projectSearch.toLowerCase())
+    )
+    .sort((a, b) => {
+      if (projectSort === 'name-asc') {
+        return a.name.localeCompare(b.name);
+      } else if (projectSort === 'name-desc') {
+        return b.name.localeCompare(a.name);
+      } else if (projectSort === 'created-asc') {
+        return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+      } else if (projectSort === 'created-desc') {
+        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+      } else if (projectSort === 'updated-asc') {
+        return new Date(a.updated_at || 0).getTime() - new Date(b.updated_at || 0).getTime();
+      } else if (projectSort === 'updated-desc') {
+        return new Date(b.updated_at || 0).getTime() - new Date(a.updated_at || 0).getTime();
+      } else if (projectSort === 'status-asc') {
+        return (a.active || 0) - (b.active || 0);
+      } else if (projectSort === 'status-desc') {
+        return (b.active || 0) - (a.active || 0);
+      }
+      return 0;
+    });
 
   return (
     <div className={`app-container ${isLightTheme ? 'light-theme' : ''}`}>
@@ -1287,11 +1477,56 @@ export default function App() {
               <table className="run-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
                 <thead>
                   <tr>
-                    <th>Project Name</th>
-                    <th>Description</th>
-                    <th>Created At</th>
-                    <th>Updated At</th>
-                    <th style={{ width: '100px' }}>Status</th>
+                    <th 
+                      style={{ cursor: 'pointer', userSelect: 'none' }}
+                      onClick={(e) => { e.stopPropagation(); handleToggleProjectSort('name'); }}
+                      title="Click to sort by Project Name"
+                    >
+                      Project Name
+                      <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: projectSort.startsWith('name') ? 1 : 0.3 }}>
+                        {getProjectSortIndicator('name', projectSort)}
+                      </span>
+                    </th>
+                    <th 
+                      style={{ cursor: 'pointer', userSelect: 'none' }}
+                      onClick={(e) => { e.stopPropagation(); handleToggleProjectSort('desc'); }}
+                      title="Click to sort by Description"
+                    >
+                      Description
+                      <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: projectSort.startsWith('desc') ? 1 : 0.3 }}>
+                        {getProjectSortIndicator('desc', projectSort)}
+                      </span>
+                    </th>
+                    <th 
+                      style={{ cursor: 'pointer', userSelect: 'none' }}
+                      onClick={(e) => { e.stopPropagation(); handleToggleProjectSort('created'); }}
+                      title="Click to sort by Creation date"
+                    >
+                      Created At
+                      <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: projectSort.startsWith('created') ? 1 : 0.3 }}>
+                        {getProjectSortIndicator('created', projectSort)}
+                      </span>
+                    </th>
+                    <th 
+                      style={{ cursor: 'pointer', userSelect: 'none' }}
+                      onClick={(e) => { e.stopPropagation(); handleToggleProjectSort('updated'); }}
+                      title="Click to sort by Update date"
+                    >
+                      Updated At
+                      <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: projectSort.startsWith('updated') ? 1 : 0.3 }}>
+                        {getProjectSortIndicator('updated', projectSort)}
+                      </span>
+                    </th>
+                    <th 
+                      style={{ width: '100px', cursor: 'pointer', userSelect: 'none' }}
+                      onClick={(e) => { e.stopPropagation(); handleToggleProjectSort('status'); }}
+                      title="Click to sort by Activation status"
+                    >
+                      Status
+                      <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: projectSort.startsWith('status') ? 1 : 0.3 }}>
+                        {getProjectSortIndicator('status', projectSort)}
+                      </span>
+                    </th>
                     <th style={{ width: '120px', textAlign: 'right' }}>Actions</th>
                   </tr>
                 </thead>
@@ -1756,7 +1991,21 @@ export default function App() {
                 </button>
                 <div>
                   <h1 className="page-title">
-                    {showAuditLog ? 'Audit Log — Deleted Runs' : (activeWorkflow ? `"${activeWorkflow.name}" Runs` : 'All Executed Runs')}
+                    {showAuditLog ? (
+                      'Audit Log — Deleted Runs'
+                    ) : activeWorkflow ? (
+                      <span 
+                        style={{ cursor: 'pointer', transition: 'color var(--transition-fast)' }}
+                        onMouseEnter={(e) => e.currentTarget.style.color = 'var(--accent-light)'}
+                        onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-main)'}
+                        onClick={() => handleSelectWorkflow(activeWorkflow)}
+                        title="Go to Canvas Designer"
+                      >
+                        "{activeWorkflow.name}" Runs
+                      </span>
+                    ) : (
+                      'All Executed Runs'
+                    )}
                   </h1>
                   <span className="page-subtitle">{showAuditLog ? 'Archived snapshots of deleted executions' : 'Inspect, re-run or delete execution logs'}</span>
                 </div>
@@ -1842,12 +2091,66 @@ export default function App() {
                                 }}
                               />
                             </th>
-                            <th>Run ID & Versions</th>
-                            <th>Workflow</th>
-                            <th>Trigger</th>
-                            <th>Started At</th>
-                            <th>Duration</th>
-                            <th>Status</th>
+                            <th 
+                               style={{ cursor: 'pointer', userSelect: 'none' }} 
+                               onClick={() => handleToggleRunSort('run')}
+                               title="Click to sort by Run ID"
+                             >
+                               Run ID & Versions
+                               <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: runSort.startsWith('run') ? 1 : 0.3 }}>
+                                 {getSortIndicator('run', runSort)}
+                               </span>
+                             </th>
+                            <th 
+                              style={{ cursor: 'pointer', userSelect: 'none' }} 
+                              onClick={() => handleToggleRunSort('workflow')}
+                              title="Click to sort by Workflow name"
+                            >
+                              Workflow
+                              <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: runSort.startsWith('workflow') ? 1 : 0.3 }}>
+                                {getSortIndicator('workflow', runSort)}
+                              </span>
+                            </th>
+                             <th 
+                               style={{ cursor: 'pointer', userSelect: 'none' }} 
+                               onClick={() => handleToggleRunSort('trigger')}
+                               title="Click to sort by Trigger type"
+                             >
+                               Trigger
+                               <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: runSort.startsWith('trigger') ? 1 : 0.3 }}>
+                                 {getSortIndicator('trigger', runSort)}
+                               </span>
+                             </th>
+                            <th 
+                              style={{ cursor: 'pointer', userSelect: 'none' }} 
+                              onClick={() => handleToggleRunSort('date')}
+                              title="Click to sort by Start date"
+                            >
+                              Started At
+                              <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: runSort.startsWith('date') ? 1 : 0.3 }}>
+                                {getSortIndicator('date', runSort)}
+                              </span>
+                            </th>
+                             <th 
+                               style={{ cursor: 'pointer', userSelect: 'none' }} 
+                               onClick={() => handleToggleRunSort('duration')}
+                               title="Click to sort by Duration"
+                             >
+                               Duration
+                               <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: runSort.startsWith('duration') ? 1 : 0.3 }}>
+                                 {getSortIndicator('duration', runSort)}
+                               </span>
+                             </th>
+                            <th 
+                              style={{ cursor: 'pointer', userSelect: 'none' }} 
+                              onClick={() => handleToggleRunSort('status')}
+                              title="Click to sort by Status"
+                            >
+                              Status
+                              <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: runSort.startsWith('status') ? 1 : 0.3 }}>
+                                {getSortIndicator('status', runSort)}
+                              </span>
+                            </th>
                             <th style={{ textAlign: 'right', paddingRight: '16px' }}>Actions</th>
                           </tr>
                         </thead>
@@ -2010,6 +2313,35 @@ export default function App() {
               {/* Audit Log Table */}
               {showAuditLog && (
                 <div>
+                  {/* Search and Sort Bar */}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '16px', marginBottom: '16px', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+                      <input
+                        type="text"
+                        placeholder="Search audit logs by ID, workflow or reason..."
+                        className="form-input"
+                        style={{ width: '320px', padding: '6px 12px', fontSize: '0.8rem', height: '32px' }}
+                        value={auditSearch}
+                        onChange={(e) => setAuditSearch(e.target.value)}
+                      />
+                      <select
+                        className="form-select"
+                        style={{ height: '32px', padding: '4px 10px', fontSize: '0.8rem', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', color: 'var(--text-main)', borderRadius: '6px' }}
+                        value={auditSort}
+                        onChange={(e) => setAuditSort(e.target.value)}
+                      >
+                        <option value="deleted-desc">Deleted: Newest First</option>
+                        <option value="deleted-asc">Deleted: Oldest First</option>
+                        <option value="workflow-asc">Workflow: A-Z</option>
+                        <option value="workflow-desc">Workflow: Z-A</option>
+                        <option value="status-asc">Original Status: A-Z</option>
+                        <option value="status-desc">Original Status: Z-A</option>
+                        <option value="project-asc">Project: A-Z</option>
+                        <option value="project-desc">Project: Z-A</option>
+                      </select>
+                    </div>
+                  </div>
+
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
                     <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
                       {auditTotal} archived deletion record{auditTotal !== 1 ? 's' : ''}
@@ -2038,14 +2370,86 @@ export default function App() {
                     <table className="run-table">
                       <thead>
                         <tr>
-                          <th>Original Run ID</th>
-                          <th>Workflow</th>
-                          <th>Project</th>
-                          <th>Status</th>
-                          <th style={{ textAlign: 'center' }}>Steps</th>
-                          <th>Originally Started</th>
-                          <th>Deleted At</th>
-                          <th>Reason</th>
+                          <th 
+                            style={{ cursor: 'pointer', userSelect: 'none' }} 
+                            onClick={() => handleToggleAuditSort('run')}
+                            title="Click to sort by Run ID"
+                          >
+                            Original Run ID
+                            <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: auditSort.startsWith('run') ? 1 : 0.3 }}>
+                              {getAuditSortIndicator('run', auditSort)}
+                            </span>
+                          </th>
+                          <th 
+                            style={{ cursor: 'pointer', userSelect: 'none' }} 
+                            onClick={() => handleToggleAuditSort('workflow')}
+                            title="Click to sort by Workflow name"
+                          >
+                            Workflow
+                            <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: auditSort.startsWith('workflow') ? 1 : 0.3 }}>
+                              {getAuditSortIndicator('workflow', auditSort)}
+                            </span>
+                          </th>
+                          <th 
+                            style={{ cursor: 'pointer', userSelect: 'none' }} 
+                            onClick={() => handleToggleAuditSort('project')}
+                            title="Click to sort by Project name"
+                          >
+                            Project
+                            <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: auditSort.startsWith('project') ? 1 : 0.3 }}>
+                              {getAuditSortIndicator('project', auditSort)}
+                            </span>
+                          </th>
+                          <th 
+                            style={{ cursor: 'pointer', userSelect: 'none' }} 
+                            onClick={() => handleToggleAuditSort('status')}
+                            title="Click to sort by Status"
+                          >
+                            Status
+                            <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: auditSort.startsWith('status') ? 1 : 0.3 }}>
+                              {getAuditSortIndicator('status', auditSort)}
+                            </span>
+                          </th>
+                           <th 
+                             style={{ cursor: 'pointer', userSelect: 'none', textAlign: 'center' }} 
+                             onClick={() => handleToggleAuditSort('steps')}
+                             title="Click to sort by Steps count"
+                           >
+                             Steps
+                             <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: auditSort.startsWith('steps') ? 1 : 0.3 }}>
+                               {getAuditSortIndicator('steps', auditSort)}
+                             </span>
+                           </th>
+                           <th 
+                             style={{ cursor: 'pointer', userSelect: 'none' }} 
+                             onClick={() => handleToggleAuditSort('started')}
+                             title="Click to sort by Original Start date"
+                           >
+                             Originally Started
+                             <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: auditSort.startsWith('started') ? 1 : 0.3 }}>
+                               {getAuditSortIndicator('started', auditSort)}
+                             </span>
+                           </th>
+                          <th 
+                            style={{ cursor: 'pointer', userSelect: 'none' }} 
+                            onClick={() => handleToggleAuditSort('deleted')}
+                            title="Click to sort by Deletion date"
+                          >
+                            Deleted At
+                            <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: auditSort.startsWith('deleted') ? 1 : 0.3 }}>
+                              {getAuditSortIndicator('deleted', auditSort)}
+                            </span>
+                          </th>
+                          <th 
+                             style={{ cursor: 'pointer', userSelect: 'none' }} 
+                             onClick={() => handleToggleAuditSort('reason')}
+                             title="Click to sort by Deletion reason"
+                           >
+                             Reason
+                             <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: auditSort.startsWith('reason') ? 1 : 0.3 }}>
+                               {getAuditSortIndicator('reason', auditSort)}
+                             </span>
+                           </th>
                         </tr>
                       </thead>
                       <tbody>
@@ -2160,7 +2564,20 @@ export default function App() {
                   </button>
                   <div>
                     <h3 style={{ fontSize: '0.9rem', fontWeight: 600 }}>Run {inspectorRun.id.slice(0, 8)} Details</h3>
-                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Workflow: {inspectorRun.workflow_name}</span>
+                    <span 
+                      style={{ 
+                        fontSize: '0.7rem', 
+                        color: 'var(--text-muted)',
+                        cursor: 'pointer',
+                        transition: 'color var(--transition-fast)'
+                      }}
+                      onMouseEnter={(e) => e.currentTarget.style.color = 'var(--accent-light)'}
+                      onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-muted)'}
+                      onClick={() => handleSelectWorkflow({ id: inspectorRun.workflow_id })}
+                      title="Go to Canvas Designer"
+                    >
+                      Workflow: <span style={{ textDecoration: 'underline', fontWeight: 600 }}>{inspectorRun.workflow_name}</span>
+                    </span>
                   </div>
                 </div>
 
@@ -2705,6 +3122,36 @@ export default function App() {
                         onChange={(e) => setEditingConfigWf({ ...editingConfigWf, name: e.target.value })}
                         placeholder="E.g., Synced Lead Pipeline"
                       />
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span>Automation Activation Status</span>
+                        <span className={`badge badge-${editingConfigWf.active === 1 ? 'completed' : 'failed'}`} style={{ fontSize: '0.7rem', padding: '2px 8px' }}>
+                          {editingConfigWf.active === 1 ? 'Active / Running' : 'Inactive / Stopped'}
+                        </span>
+                      </label>
+                      <div style={{ display: 'flex', gap: '10px', marginTop: '6px' }}>
+                        <button
+                          type="button"
+                          className={`btn ${editingConfigWf.active === 1 ? 'btn-primary' : 'btn-secondary'}`}
+                          style={{ flex: 1, gap: '6px', height: '36px', borderColor: editingConfigWf.active === 1 ? 'var(--success)' : undefined }}
+                          onClick={() => setEditingConfigWf({ ...editingConfigWf, active: 1 })}
+                        >
+                          <Play size={14} /> Start / Activate
+                        </button>
+                        <button
+                          type="button"
+                          className={`btn ${editingConfigWf.active === 0 ? 'btn-danger' : 'btn-secondary'}`}
+                          style={{ flex: 1, gap: '6px', height: '36px', borderColor: editingConfigWf.active === 0 ? 'var(--danger)' : undefined }}
+                          onClick={() => setEditingConfigWf({ ...editingConfigWf, active: 0 })}
+                        >
+                          <Square size={14} /> Stop / Deactivate
+                        </button>
+                      </div>
+                      <span className="page-subtitle" style={{ fontSize: '0.68rem', marginTop: '6px', display: 'block' }}>
+                        Activating this workflow will initialize automatic triggers (timers, watchers, webhooks). Deactivating will stop them.
+                      </span>
                     </div>
 
                     <div className="form-group">
@@ -3587,6 +4034,33 @@ export default function App() {
                         onChange={(e) => setEditingConfigWf({ ...editingConfigWf, name: e.target.value })}
                         required
                       />
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span>Automation Activation Status</span>
+                        <span className={`badge badge-${editingConfigWf.active === 1 ? 'completed' : 'failed'}`} style={{ fontSize: '0.7rem', padding: '2px 8px' }}>
+                          {editingConfigWf.active === 1 ? 'Active / Running' : 'Inactive / Stopped'}
+                        </span>
+                      </label>
+                      <div style={{ display: 'flex', gap: '10px', marginTop: '6px' }}>
+                        <button
+                          type="button"
+                          className={`btn ${editingConfigWf.active === 1 ? 'btn-primary' : 'btn-secondary'}`}
+                          style={{ flex: 1, gap: '6px', height: '36px', borderColor: editingConfigWf.active === 1 ? 'var(--success)' : undefined }}
+                          onClick={() => setEditingConfigWf({ ...editingConfigWf, active: 1 })}
+                        >
+                          <Play size={14} /> Start / Activate
+                        </button>
+                        <button
+                          type="button"
+                          className={`btn ${editingConfigWf.active === 0 ? 'btn-danger' : 'btn-secondary'}`}
+                          style={{ flex: 1, gap: '6px', height: '36px', borderColor: editingConfigWf.active === 0 ? 'var(--danger)' : undefined }}
+                          onClick={() => setEditingConfigWf({ ...editingConfigWf, active: 0 })}
+                        >
+                          <Square size={14} /> Stop / Deactivate
+                        </button>
+                      </div>
                     </div>
                     <div className="form-group">
                       <label className="form-label">Trigger Type</label>
