@@ -226,6 +226,38 @@ export function NodeConfigurator({ node, onChange, onClose, onDelete, allNodes, 
                 placeholder='{ "name": "{{trigger.userName}}" }'
               />
             </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '16px', alignItems: 'center' }}>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label">TLS Certificate Mode</label>
+                <select
+                  className="form-select"
+                  value={config.tlsInsecure ? 'insecure' : 'verify'}
+                  onChange={(e) => handleConfigChange('tlsInsecure', e.target.value === 'insecure')}
+                >
+                  <option value="verify">Verify Certificate (Recommended)</option>
+                  <option value="insecure">Skip Verification (Debug Only)</option>
+                </select>
+              </div>
+
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '24px' }}>
+                For private/corporate cert chains, keep verify mode and add CA cert below.
+              </div>
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Custom CA Certificate (PEM, optional)</label>
+              <textarea
+                className="form-textarea"
+                rows={6}
+                value={config.caCert || ''}
+                onChange={(e) => handleConfigChange('caCert', e.target.value)}
+                placeholder={'-----BEGIN CERTIFICATE-----\nMIID...\n-----END CERTIFICATE-----'}
+              />
+              <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                Add root/intermediate CA PEM text to fix certificate chain errors like unable to verify the first certificate.
+              </span>
+            </div>
           </>
         )}
 
