@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = __importDefault(require("express"));
 const cors_1 = __importDefault(require("cors"));
 const path_1 = __importDefault(require("path"));
+const fs_1 = __importDefault(require("fs"));
 const dotenv_1 = __importDefault(require("dotenv"));
 const net_1 = __importDefault(require("net"));
 const db_1 = require("./db");
@@ -103,11 +104,19 @@ app.post('/api/:project/:workflowname', async (req, res) => {
 });
 // Serve frontend static assets in production
 const frontendDistPath = path_1.default.join(__dirname, '..', '..', 'frontend', 'dist');
+if (!fs_1.default.existsSync(frontendDistPath)) {
+    console.warn(`WARNING: Frontend dist folder not found at ${frontendDistPath}. Run 'npm run build' to compile the frontend.`);
+}
 app.use(express_1.default.static(frontendDistPath));
 // Fallback to SPA Index for non-API requests
 app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api')) {
         return next();
+    }
+    // Skip fallback for asset requests (files with extensions like .js, .css, .png)
+    // so they get a proper 404 instead of index.html with wrong MIME type
+    if (path_1.default.extname(req.path)) {
+        return res.status(404).send('Asset not found.');
     }
     res.sendFile(path_1.default.join(frontendDistPath, 'index.html'), (err) => {
         if (err) {
