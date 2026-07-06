@@ -7,6 +7,56 @@ exports.executeNode = executeNode;
 const axios_1 = __importDefault(require("axios"));
 const https_1 = __importDefault(require("https"));
 const interpolator_1 = require("./interpolator");
+function parseMssqlConnectionString(connStr) {
+    // Parse ADO.NET-style connection strings (e.g. "Server=...;Initial Catalog=...;Integrated Security=true;")
+    const pairs = {};
+    connStr.split(';').forEach(part => {
+        const idx = part.indexOf('=');
+        if (idx > 0) {
+            const key = part.slice(0, idx).trim().toLowerCase();
+            const value = part.slice(idx + 1).trim();
+            pairs[key] = value;
+        }
+    });
+    const server = pairs['server'] || pairs['data source'] || pairs['datasource'] || '';
+    const database = pairs['initial catalog'] || pairs['database'] || '';
+    const integratedSecurity = ['true', 'sspi', 'yes'].includes((pairs['integrated security'] || '').toLowerCase());
+    const trustServerCertificate = ['true', 'yes'].includes((pairs['trustservercertificate'] || '').toLowerCase());
+    const userName = pairs['user id'] || pairs['uid'] || pairs['user'] || '';
+    const password = pairs['password'] || pairs['pwd'] || '';
+    const domain = pairs['domain'] || '';
+    const port = parseInt(pairs['port'] || '') || undefined;
+    const encrypt = ['true', 'yes'].includes((pairs['encrypt'] || '').toLowerCase());
+    const config = {
+        server,
+        database,
+        port,
+        options: {
+            trustServerCertificate: trustServerCertificate || true,
+            enableArithAbort: true,
+            encrypt,
+            multipleActiveResultSets: ['true', 'yes'].includes((pairs['multipleactiveresultsets'] || '').toLowerCase()),
+        }
+    };
+    if (integratedSecurity) {
+        // Windows Integrated Security via NTLM — requires domain credentials
+        config.authentication = {
+            type: 'ntlm',
+            options: {
+                domain: domain || process.env.USERDOMAIN || process.env.COMPUTERNAME || '',
+                userName: userName || process.env.USERNAME || '',
+                password: password || process.env.MSSQL_PASSWORD || '',
+            }
+        };
+    }
+    else if (userName) {
+        config.authentication = {
+            type: 'default',
+            options: { userName, password }
+        };
+    }
+    return config;
+}
 function normalizePemInput(value) {
     // Support PEM provided as JSON/env-style escaped text ("-----BEGIN...\\n...")
     // and normalize line endings for OpenSSL/Node consumption.

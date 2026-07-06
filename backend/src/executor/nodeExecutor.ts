@@ -9,6 +9,60 @@ export interface NodeExecutionResult {
   errorMessage?: string;
 }
 
+function parseMssqlConnectionString(connStr: string): any {
+  // Parse ADO.NET-style connection strings (e.g. "Server=...;Initial Catalog=...;Integrated Security=true;")
+  const pairs: Record<string, string> = {};
+  connStr.split(';').forEach(part => {
+    const idx = part.indexOf('=');
+    if (idx > 0) {
+      const key = part.slice(0, idx).trim().toLowerCase();
+      const value = part.slice(idx + 1).trim();
+      pairs[key] = value;
+    }
+  });
+
+  const server = pairs['server'] || pairs['data source'] || pairs['datasource'] || '';
+  const database = pairs['initial catalog'] || pairs['database'] || '';
+  const integratedSecurity = ['true', 'sspi', 'yes'].includes((pairs['integrated security'] || '').toLowerCase());
+  const trustServerCertificate = ['true', 'yes'].includes((pairs['trustservercertificate'] || '').toLowerCase());
+  const userName = pairs['user id'] || pairs['uid'] || pairs['user'] || '';
+  const password = pairs['password'] || pairs['pwd'] || '';
+  const domain = pairs['domain'] || '';
+  const port = parseInt(pairs['port'] || '') || undefined;
+  const encrypt = ['true', 'yes'].includes((pairs['encrypt'] || '').toLowerCase());
+
+  const config: any = {
+    server,
+    database,
+    port,
+    options: {
+      trustServerCertificate: trustServerCertificate || true,
+      enableArithAbort: true,
+      encrypt,
+      multipleActiveResultSets: ['true', 'yes'].includes((pairs['multipleactiveresultsets'] || '').toLowerCase()),
+    }
+  };
+
+  if (integratedSecurity) {
+    // Windows Integrated Security via NTLM — requires domain credentials
+    config.authentication = {
+      type: 'ntlm',
+      options: {
+        domain: domain || process.env.USERDOMAIN || process.env.COMPUTERNAME || '',
+        userName: userName || process.env.USERNAME || '',
+        password: password || process.env.MSSQL_PASSWORD || '',
+      }
+    };
+  } else if (userName) {
+    config.authentication = {
+      type: 'default',
+      options: { userName, password }
+    };
+  }
+
+  return config;
+}
+
 function normalizePemInput(value: string): string {
   // Support PEM provided as JSON/env-style escaped text ("-----BEGIN...\\n...")
   // and normalize line endings for OpenSSL/Node consumption.
@@ -136,7 +190,7 @@ export async function executeNode(
       case 'api':
       case 'auth': {
         const { url, method, headers, body, authType, username, password, token } = config;
-        
+
         if (!url) {
           throw new Error('URL is required for API nodes');
         }
@@ -233,7 +287,7 @@ export async function executeNode(
 
       case 'db_sp': {
         const { dbType, connectionString, query, isStoredProcedure, params, authType, authSourceNodeId, token } = config;
-        
+
         if (!dbType || !connectionString || !query) {
           throw new Error('dbType, connectionString, and query are required for Database nodes');
         }
@@ -285,7 +339,7 @@ export async function executeNode(
           }
           await client.connect();
           logs.push(`Connected to Postgres. Executing query: ${query}`);
-          
+
           let sqlParams: any[] = [];
           if (params) {
             sqlParams = Array.isArray(params) ? params : [params];
@@ -302,8 +356,8 @@ export async function executeNode(
             },
             logs
           };
-        } 
-        
+        }
+
         else if (dbType === 'mysql') {
           const mysql = require('mysql2/promise');
           let connection;
@@ -335,7 +389,7 @@ export async function executeNode(
 
           const [rows, fields] = await connection.execute(query, sqlParams);
           await connection.end();
-          
+
           let rowCount = 0;
           if (Array.isArray(rows)) rowCount = rows.length;
           else if (rows && (rows as any).affectedRows !== undefined) rowCount = (rows as any).affectedRows;
@@ -349,8 +403,8 @@ export async function executeNode(
             },
             logs
           };
-        } 
-        
+        }
+
         else if (dbType === 'mssql') {
           const sql = require('mssql');
           if (ssoToken) {
@@ -377,7 +431,7 @@ export async function executeNode(
           logs.push(`Connected to SQL Server. Executing ${isStoredProcedure ? 'Stored Procedure' : 'Query'}: ${query}`);
 
           const request = new sql.Request();
-          
+
           // Add parameters if specified
           if (params && typeof params === 'object') {
             for (const key of Object.keys(params)) {
@@ -403,8 +457,8 @@ export async function executeNode(
             },
             logs
           };
-        } 
-        
+        }
+
         else if (dbType === 'sqlite') {
           const sqlite3 = require('sqlite3');
           const { open } = require('sqlite');
@@ -442,8 +496,8 @@ export async function executeNode(
             },
             logs
           };
-        } 
-        
+        }
+
         else {
           throw new Error(`Unsupported database type: ${dbType}`);
         }
@@ -456,7 +510,7 @@ export async function executeNode(
         }
 
         logs.push(`Evaluating condition expression: ${expression}`);
-        
+
         // Execute JS condition in a function wrapper with context variables available
         const evalFunc = new Function('context', `
           try {
@@ -477,7 +531,7 @@ export async function executeNode(
 
         const result = evalFunc(evalFuncContext);
         logs.push(`Condition evaluated to: ${result}`);
-        
+
         return {
           status: 'completed',
           output: {
@@ -624,7 +678,7 @@ class Program {
               logs.push(`C# script compiled and cached successfully.`);
             } catch (buildErr: any) {
               // Cleanup failed compile dir
-              try { fs.rmSync(cacheDir, { recursive: true, force: true }); } catch {}
+              try { fs.rmSync(cacheDir, { recursive: true, force: true }); } catch { }
               const compileErrors = buildErr.stdout?.toString() || buildErr.stderr?.toString() || buildErr.message;
               throw new Error(`C# compilation failed: ${compileErrors}`);
             }
@@ -644,10 +698,10 @@ class Program {
           const variablesOutPath = path.join(runDir, 'variables_out.json');
 
           try {
-            const outputBuffer = execSync(`dotnet "${dllPath}"`, { 
-              cwd: runDir, 
-              env: process.env, 
-              timeout: 15000 
+            const outputBuffer = execSync(`dotnet "${dllPath}"`, {
+              cwd: runDir,
+              env: process.env,
+              timeout: 15000
             });
             const stdout = outputBuffer.toString();
             logs.push('C# execution completed.');
@@ -662,7 +716,7 @@ class Program {
                 logs.push(`Warning: Failed to parse updated C# variables: ${varErr.message}`);
               }
             }
-            
+
             let parsedOutput = stdout.trim();
             try {
               parsedOutput = JSON.parse(stdout);
@@ -712,7 +766,7 @@ class Program {
 
       case 'wait': {
         const { expression, minWaitSeconds, maxWaitSeconds } = config;
-        
+
         // Default bounds
         const minVal = minWaitSeconds !== undefined ? Number(minWaitSeconds) : 1;
         const maxVal = maxWaitSeconds !== undefined ? Number(maxWaitSeconds) : 300;
