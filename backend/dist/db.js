@@ -240,6 +240,22 @@ async function initDb() {
         await sqliteDb.run('PRAGMA foreign_keys = ON;');
         activeDb = new SqliteDbWrapper(sqliteDb);
     }
+    // SQLite: Ensure queue_jobs schema has autoincrement integer primary key
+    if (dbType === 'sqlite') {
+        try {
+            const tableInfo = await activeDb.all("PRAGMA table_info(queue_jobs);");
+            if (tableInfo && tableInfo.length > 0) {
+                const idCol = tableInfo.find((c) => c.name === 'id');
+                if (!idCol || idCol.type !== 'INTEGER') {
+                    console.log('Dropping queue_jobs table with legacy/invalid ID schema.');
+                    await activeDb.exec('DROP TABLE IF EXISTS queue_jobs;');
+                }
+            }
+        }
+        catch (e) {
+            console.warn('Failed to verify queue_jobs schema on startup:', e.message);
+        }
+    }
     // Create tables using compatible syntax (Standard ANSI SQL)
     await activeDb.exec(`
     CREATE TABLE IF NOT EXISTS projects (
@@ -313,7 +329,7 @@ async function initDb() {
     );
 
     CREATE TABLE IF NOT EXISTS queue_jobs (
-      id INT IDENTITY(1,1) PRIMARY KEY,
+      id ${dbType === 'postgres' || dbType === 'postgresql' ? 'SERIAL' : dbType === 'sqlite' ? 'INTEGER' : 'INT IDENTITY(1,1)'} PRIMARY KEY,
       run_id VARCHAR(255) NOT NULL,
       workflow_id VARCHAR(255) NOT NULL,
       node_id VARCHAR(255) NOT NULL,

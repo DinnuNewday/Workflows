@@ -908,7 +908,7 @@ export default function App() {
             data: {
               ...node.data,
               label,
-              alias: alias || node.data.alias || node.id,
+              alias: alias !== undefined ? alias : (node.data.alias || node.id),
               config: updatedConfig
             }
           };
@@ -925,7 +925,7 @@ export default function App() {
           data: {
             ...curr.data,
             label,
-            alias: alias || curr.data.alias || curr.id,
+            alias: alias !== undefined ? alias : (curr.data.alias || curr.id),
             config: updatedConfig
           }
         };
@@ -936,7 +936,7 @@ export default function App() {
   };
 
   // Node selection triggers config sidebar drawer
-  const onNodeClick = (_e: any, flowNode: any) => {
+  const onNodeClick = useCallback((_e: any, flowNode: any) => {
     if (page === 'editor') {
       setSelectedNode(flowNode);
     } else if (page === 'inspector') {
@@ -946,7 +946,23 @@ export default function App() {
         execution: nodeExec
       });
     }
-  };
+  }, [page, nodeExecutions]);
+
+  // Keep selected inspector node in sync with polled nodeExecutions
+  useEffect(() => {
+    if (page === 'inspector' && selectedInspectorNode) {
+      const latestExec = nodeExecutions.find((ex: any) => ex.node_id === selectedInspectorNode.flowNode.id);
+      if (JSON.stringify(latestExec) !== JSON.stringify(selectedInspectorNode.execution)) {
+        setSelectedInspectorNode((prev: any) => {
+          if (!prev) return null;
+          return {
+            ...prev,
+            execution: latestExec
+          };
+        });
+      }
+    }
+  }, [nodeExecutions, selectedInspectorNode, page]);
 
   // Poll execution logs real-time if status is running
   useEffect(() => {
@@ -3626,7 +3642,7 @@ export default function App() {
       {/* Floating Toast Notification Center */}
       <div style={{ 
         position: 'fixed', 
-        bottom: '20px', 
+        top: '20px', 
         right: '20px', 
         display: 'flex', 
         flexDirection: 'column', 

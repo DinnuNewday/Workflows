@@ -73,6 +73,107 @@ function normalizePemInput(value: string): string {
   return unwrapped.replace(/\\n/g, '\n').replace(/\r\n/g, '\n');
 }
 
+function parseConnectionString(connStr: string, dbType: string): any {
+  const config: any = {};
+  const trimmedConnStr = (connStr || '').trim();
+
+  if (dbType === 'postgres' || dbType === 'postgresql' || dbType === 'mysql') {
+    try {
+      if (trimmedConnStr.startsWith('postgresql://') || trimmedConnStr.startsWith('postgres://') || trimmedConnStr.startsWith('mysql://')) {
+        const parsed = new URL(trimmedConnStr);
+        config.host = parsed.hostname;
+        if (parsed.port) {
+          config.port = Number(parsed.port);
+        }
+        config.database = parsed.pathname.replace(/^\//, '');
+        if (parsed.username) {
+          config.user = decodeURIComponent(parsed.username);
+        }
+        if (parsed.password) {
+          config.password = decodeURIComponent(parsed.password);
+        }
+        if (parsed.searchParams) {
+          if (parsed.searchParams.get('ssl') === 'true' || parsed.searchParams.get('sslmode') === 'require') {
+            config.ssl = { rejectUnauthorized: false };
+          }
+        }
+      } else {
+        // Fallback for standard space-separated config parameters (Postgres connection parameter string)
+        const pairs = trimmedConnStr.split(/\s+/);
+        for (const pair of pairs) {
+          const eqIndex = pair.indexOf('=');
+          if (eqIndex !== -1) {
+            const key = pair.slice(0, eqIndex).trim().toLowerCase();
+            const val = pair.slice(eqIndex + 1).trim();
+            if (key === 'host') config.host = val;
+            else if (key === 'port') config.port = Number(val);
+            else if (key === 'dbname' || key === 'database') config.database = val;
+            else if (key === 'user') config.user = val;
+            else if (key === 'password') config.password = val;
+          }
+        }
+      }
+    } catch (e) {
+      // ignore
+    }
+  } else if (dbType === 'mssql' || dbType === 'sqlserver') {
+    try {
+      if (trimmedConnStr.startsWith('mssql://') || trimmedConnStr.startsWith('sqlserver://')) {
+        const parsed = new URL(trimmedConnStr);
+        config.server = parsed.hostname;
+        if (parsed.port) {
+          config.port = Number(parsed.port);
+        }
+        config.database = parsed.pathname.replace(/^\//, '');
+        if (parsed.username) {
+          config.user = decodeURIComponent(parsed.username);
+        }
+        if (parsed.password) {
+          config.password = decodeURIComponent(parsed.password);
+        }
+      } else {
+        config.options = {};
+        const parts = trimmedConnStr.split(';');
+        for (const part of parts) {
+          const eqIndex = part.indexOf('=');
+          if (eqIndex === -1) continue;
+          const key = part.slice(0, eqIndex).trim().toLowerCase();
+          const value = part.slice(eqIndex + 1).trim();
+          if (!value) continue;
+
+          if (key === 'server' || key === 'data source' || key === 'datasource') {
+            let serverName = value;
+            if (serverName.startsWith('tcp:')) {
+              serverName = serverName.slice(4);
+            }
+            const commaIndex = serverName.indexOf(',');
+            if (commaIndex !== -1) {
+              config.server = serverName.slice(0, commaIndex).trim();
+              config.port = Number(serverName.slice(commaIndex + 1).trim());
+            } else {
+              config.server = serverName;
+            }
+          } else if (key === 'database' || key === 'initial catalog') {
+            config.database = value;
+          } else if (key === 'user id' || key === 'user') {
+            config.user = value;
+          } else if (key === 'password' || key === 'pwd') {
+            config.password = value;
+          } else if (key === 'encrypt') {
+            config.options.encrypt = value.toLowerCase() === 'true';
+          } else if (key === 'trustservercertificate') {
+            config.options.trustServerCertificate = value.toLowerCase() === 'true';
+          }
+        }
+      }
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  return config;
+}
+
 export async function executeNode(
   node: { id: string; type: string; data: any; name?: string },
   context: any
@@ -89,7 +190,7 @@ export async function executeNode(
       case 'api':
       case 'auth': {
         const { url, method, headers, body, authType, username, password, token } = config;
-        
+
         if (!url) {
           throw new Error('URL is required for API nodes');
         }
@@ -185,20 +286,60 @@ export async function executeNode(
       }
 
       case 'db_sp': {
-        const { dbType, connectionString, query, isStoredProcedure, params } = config;
-        
+        const { dbType, connectionString, query, isStoredProcedure, params, authType, authSourceNodeId, token } = config;
+
         if (!dbType || !connectionString || !query) {
           throw new Error('dbType, connectionString, and query are required for Database nodes');
+        }
+
+        let ssoToken: string | null = null;
+        if (authType === 'sso') {
+          if (authSourceNodeId) {
+            logs.push(`Configured to inherit SSO token from step [${authSourceNodeId}]`);
+            const authStep = context.nodes[authSourceNodeId];
+            if (authStep && authStep.status === 'completed') {
+              const tokenVal = findTokenInPayload(authStep.output);
+              if (tokenVal) {
+                ssoToken = tokenVal;
+                logs.push(`Successfully extracted SSO token from step [${authSourceNodeId}].`);
+              } else {
+                logs.push(`Warning: SSO source step [${authSourceNodeId}] completed but no token was found in its output payload.`);
+              }
+            } else {
+              logs.push(`Warning: SSO source step [${authSourceNodeId}] was not completed. Cannot inherit token.`);
+            }
+          } else if (token) {
+            ssoToken = token;
+            logs.push(`Using custom/interpolated SSO token.`);
+          }
         }
 
         logs.push(`Connecting to ${dbType} database...`);
 
         if (dbType === 'postgres') {
           const { Client } = require('pg');
-          const client = new Client({ connectionString });
+          let client;
+          if (ssoToken) {
+            const parsedConfig = parseConnectionString(connectionString, 'postgres');
+            if (parsedConfig.host) {
+              logs.push(`Connecting to Postgres on host: ${parsedConfig.host} using SSO token.`);
+              client = new Client({
+                ...parsedConfig,
+                password: ssoToken
+              });
+            } else {
+              logs.push(`Connecting to Postgres with connection string overriding password with SSO token.`);
+              client = new Client({
+                connectionString,
+                password: ssoToken
+              });
+            }
+          } else {
+            client = new Client({ connectionString });
+          }
           await client.connect();
           logs.push(`Connected to Postgres. Executing query: ${query}`);
-          
+
           let sqlParams: any[] = [];
           if (params) {
             sqlParams = Array.isArray(params) ? params : [params];
@@ -215,11 +356,30 @@ export async function executeNode(
             },
             logs
           };
-        } 
-        
+        }
+
         else if (dbType === 'mysql') {
           const mysql = require('mysql2/promise');
-          const connection = await mysql.createConnection(connectionString);
+          let connection;
+          if (ssoToken) {
+            const parsedConfig = parseConnectionString(connectionString, 'mysql');
+            if (parsedConfig.host) {
+              logs.push(`Connecting to MySQL on host: ${parsedConfig.host} using SSO token password.`);
+              connection = await mysql.createConnection({
+                ...parsedConfig,
+                password: ssoToken,
+                enableCleartextPlugin: true
+              });
+            } else {
+              connection = await mysql.createConnection({
+                uri: connectionString,
+                password: ssoToken,
+                enableCleartextPlugin: true
+              });
+            }
+          } else {
+            connection = await mysql.createConnection(connectionString);
+          }
           logs.push(`Connected to MySQL. Executing query: ${query}`);
 
           let sqlParams: any[] = [];
@@ -229,7 +389,7 @@ export async function executeNode(
 
           const [rows, fields] = await connection.execute(query, sqlParams);
           await connection.end();
-          
+
           let rowCount = 0;
           if (Array.isArray(rows)) rowCount = rows.length;
           else if (rows && (rows as any).affectedRows !== undefined) rowCount = (rows as any).affectedRows;
@@ -243,17 +403,35 @@ export async function executeNode(
             },
             logs
           };
-        } 
-        
+        }
+
         else if (dbType === 'mssql') {
           const sql = require('mssql');
-          const mssqlConfig = parseMssqlConnectionString(connectionString);
-          logs.push(`Parsed MSSQL config: server=${mssqlConfig.server}, database=${mssqlConfig.database}, auth=${mssqlConfig.authentication?.type || 'default'}`);
-          await sql.connect(mssqlConfig);
+          if (ssoToken) {
+            const parsedConfig = parseConnectionString(connectionString, 'mssql');
+            const mssqlConfig = {
+              ...parsedConfig,
+              authentication: {
+                type: 'azure-active-directory-access-token',
+                options: {
+                  token: ssoToken
+                }
+              },
+              options: {
+                encrypt: parsedConfig.options?.encrypt ?? true,
+                trustServerCertificate: parsedConfig.options?.trustServerCertificate ?? true,
+                ...parsedConfig.options
+              }
+            };
+            logs.push(`Connecting to SQL Server on server: ${mssqlConfig.server} using SSO/Azure AD Access Token.`);
+            await sql.connect(mssqlConfig);
+          } else {
+            await sql.connect(connectionString);
+          }
           logs.push(`Connected to SQL Server. Executing ${isStoredProcedure ? 'Stored Procedure' : 'Query'}: ${query}`);
 
           const request = new sql.Request();
-          
+
           // Add parameters if specified
           if (params && typeof params === 'object') {
             for (const key of Object.keys(params)) {
@@ -279,8 +457,8 @@ export async function executeNode(
             },
             logs
           };
-        } 
-        
+        }
+
         else if (dbType === 'sqlite') {
           const sqlite3 = require('sqlite3');
           const { open } = require('sqlite');
@@ -318,8 +496,8 @@ export async function executeNode(
             },
             logs
           };
-        } 
-        
+        }
+
         else {
           throw new Error(`Unsupported database type: ${dbType}`);
         }
@@ -332,7 +510,7 @@ export async function executeNode(
         }
 
         logs.push(`Evaluating condition expression: ${expression}`);
-        
+
         // Execute JS condition in a function wrapper with context variables available
         const evalFunc = new Function('context', `
           try {
@@ -353,7 +531,7 @@ export async function executeNode(
 
         const result = evalFunc(evalFuncContext);
         logs.push(`Condition evaluated to: ${result}`);
-        
+
         return {
           status: 'completed',
           output: {
@@ -500,7 +678,7 @@ class Program {
               logs.push(`C# script compiled and cached successfully.`);
             } catch (buildErr: any) {
               // Cleanup failed compile dir
-              try { fs.rmSync(cacheDir, { recursive: true, force: true }); } catch {}
+              try { fs.rmSync(cacheDir, { recursive: true, force: true }); } catch { }
               const compileErrors = buildErr.stdout?.toString() || buildErr.stderr?.toString() || buildErr.message;
               throw new Error(`C# compilation failed: ${compileErrors}`);
             }
@@ -520,10 +698,10 @@ class Program {
           const variablesOutPath = path.join(runDir, 'variables_out.json');
 
           try {
-            const outputBuffer = execSync(`dotnet "${dllPath}"`, { 
-              cwd: runDir, 
-              env: process.env, 
-              timeout: 15000 
+            const outputBuffer = execSync(`dotnet "${dllPath}"`, {
+              cwd: runDir,
+              env: process.env,
+              timeout: 15000
             });
             const stdout = outputBuffer.toString();
             logs.push('C# execution completed.');
@@ -538,7 +716,7 @@ class Program {
                 logs.push(`Warning: Failed to parse updated C# variables: ${varErr.message}`);
               }
             }
-            
+
             let parsedOutput = stdout.trim();
             try {
               parsedOutput = JSON.parse(stdout);
@@ -588,7 +766,7 @@ class Program {
 
       case 'wait': {
         const { expression, minWaitSeconds, maxWaitSeconds } = config;
-        
+
         // Default bounds
         const minVal = minWaitSeconds !== undefined ? Number(minWaitSeconds) : 1;
         const maxVal = maxWaitSeconds !== undefined ? Number(maxWaitSeconds) : 300;
