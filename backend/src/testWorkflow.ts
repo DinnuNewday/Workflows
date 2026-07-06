@@ -107,17 +107,17 @@ async function runTest() {
     }
   };
 
-  // Node 4: DB action querying projects count on SQLite
+  // Node 4: DB action querying projects count on MSSQL
   const node4 = {
     id: 'db_node',
     type: 'customNode',
     position: { x: 800, y: 150 },
     data: {
-      label: 'Log Success to SQLite',
+      label: 'Log Success to MSSQL',
       type: 'db_sp',
       config: {
-        dbType: 'sqlite',
-        connectionString: './data/workflows.db',
+        dbType: 'mssql',
+        connectionString: `Server=${process.env.DB_HOST || 'localhost'};Initial Catalog=${process.env.DB_DATABASE || 'Workflow-Admin'};User Id=${process.env.DB_USER || 'WorkflowAdmin'};Password=${process.env.DB_PASSWORD || ''};TrustServerCertificate=true;`,
         query: 'SELECT COUNT(*) as projectCount FROM projects'
       }
     }
@@ -149,7 +149,7 @@ async function runTest() {
     ]
   );
 
-  console.log('Inserted integration test workflow into workflows.db');
+  console.log('Inserted integration test workflow into MSSQL.');
 
   // 4. Turn on Queue Worker
   startQueueWorker();

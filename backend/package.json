@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "nodemon --watch src -e ts --exec \"node --use-system-ca -r ts-node/register src/index.ts\"",
     "build": "tsc",
-    "start": "node --use-system-ca dist/index.js"
+    "start": "node --use-system-ca dist/index.js",
+    "migrate": "node --use-system-ca -r ts-node/register src/migrateSqliteToMssql.ts"
   },
   "dependencies": {
     "axios": "^1.7.2",
