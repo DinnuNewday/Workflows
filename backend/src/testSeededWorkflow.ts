@@ -21,7 +21,7 @@ async function testSeeded() {
   const runId = await triggerWorkflow(flowId, {});
   console.log(`Triggered seeded workflow run with ID: ${runId}`);
 
-  console.log('Waiting 10 seconds for loop nodes to query public API and insert into SQLite...');
+  console.log('Waiting 10 seconds for loop nodes to query public API and insert into MSSQL...');
   await new Promise(resolve => setTimeout(resolve, 10000));
 
   // Inspect the runs status

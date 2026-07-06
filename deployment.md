@@ -20,14 +20,15 @@ PORT=5173
 NODE_ENV=production
 
 # Database Type: 'sqlite', 'postgres', or 'mssql'
-DB_TYPE=sqlite
+DB_TYPE=mssql
+DB_HOST=devopssql99
+DB_PORT=1433
+DB_DATABASE=Workflow-Admin
+DB_USER=WorkflowAdmin
+DB_PASSWORD=
 
-# For SQLite:
-DB_PATH=./data/workflows.db
-
-# For PostgreSQL / MSSQL:
-# DB_CONNECTION_STRING=postgresql://username:password@localhost:5432/workflow
-# DB_CONNECTION_STRING=Server=localhost;Database=workflow;User Id=sa;Password=your_password;Encrypt=false;
+# Alternative: provide a full ADO.NET connection string instead of individual vars
+# DB_CONNECTION_STRING=Server=devopssql99;Initial Catalog=Workflow-Admin;User Id=WorkflowAdmin;Password=;TrustServerCertificate=true;
 ```
 
 If `PORT=5173` is already occupied at runtime, the backend now automatically falls back to `3000` and then `3002`.
