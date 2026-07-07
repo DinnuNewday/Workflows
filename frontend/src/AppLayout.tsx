@@ -79,6 +79,7 @@ export function AppLayout() {
             <button
               className="sidebar-collapse-btn"
               onClick={() => { setSidebarCollapsed(true); savePreference('sidebarCollapsed', true); }}
+              aria-label="Collapse sidebar"
               title="Collapse sidebar"
             >
               <ChevronLeft size={13} />
@@ -92,6 +93,7 @@ export function AppLayout() {
             <button
               className="sidebar-collapse-btn"
               onClick={() => { setSidebarCollapsed(false); savePreference('sidebarCollapsed', false); }}
+              aria-label="Expand sidebar"
               title="Expand sidebar"
               style={{ width: '30px', height: '30px' }}
             >
@@ -308,6 +310,7 @@ export function AppLayout() {
                 setAuthToken(null);
                 showToast('Signed out successfully.', 'info');
               }}
+              aria-label="Sign out"
               title="Sign out">
               <Lock size={13} />
             </button>

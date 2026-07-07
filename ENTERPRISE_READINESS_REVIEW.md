@@ -7,9 +7,9 @@
 
 ## Executive Summary
 
-FlowOrchestra has strong UX, a well-structured workflow engine, and a growing set of features. All Critical, High, and most Medium/Low vulnerabilities have now been resolved across three commits. This review now identifies **0 Critical**, **0 High**, **2 Medium**, and **2 Low** severity **open** issues.
+FlowOrchestra has strong UX, a well-structured workflow engine, and a growing set of features. All Critical, High, and most Medium/Low vulnerabilities have now been resolved across three commits. This review now identifies **0 Critical**, **0 High**, **1 Medium**, and **2 Low** severity **open** issues.
 
-> **Last updated:** 2026-07-07 — Criticals resolved (`2c7c9630`) — Highs + key Mediums resolved (`6040fb3b`) — Remaining Mediums/Lows resolved (latest commit)
+> **Last updated:** 2026-07-07 — Criticals resolved (`2c7c9630`) — Highs + key Mediums resolved (`6040fb3b`) — Remaining Mediums/Lows resolved (`48a9ae59`) — Final Mediums/Lows resolved (latest commit)
 
 ---
 
@@ -488,18 +488,18 @@ The application starts successfully even if critical environment variables (`DB_
 | 18 | ✅ FIXED | Security | CORS allows all origins |
 | 19 | ✅ FIXED | Security | No rate limiting on any endpoint |
 | 20 | 🟡 MEDIUM | Architecture | No multi-tenancy or data isolation |
-| 21 | 🟡 MEDIUM | Code Quality | TypeScript strict mode disabled |
-| 22 | 🟡 MEDIUM | Ops | No structured logging |
+| 21 | ✅ FIXED | Code Quality | TypeScript strict mode disabled |
+| 22 | ✅ FIXED | Ops | No structured logging |
 | 23 | 🟡 MEDIUM | Secrets | DB connection strings stored in plain text |
-| 24 | 🟡 MEDIUM | Secrets | Password fields in global React context |
+| 24 | ✅ FIXED | Secrets | Password fields in global React context |
 | 25 | ✅ FIXED | Ops | No health check endpoint |
 | 26 | ✅ FIXED | Ops | No graceful shutdown handling |
 | 27 | ✅ FIXED | Ops | No env variable validation at startup |
-| 28 | 🟢 LOW | Validation | No API request schema validation |
+| 28 | ✅ FIXED | Validation | No API request schema validation |
 | 29 | 🟢 LOW | Testing | Zero automated tests |
-| 30 | 🟢 LOW | Security | No Content Security Policy header |
-| 31 | 🟢 LOW | Security | Production source maps not disabled |
-| 32 | 🟢 LOW | Accessibility | a11y baseline not met |
+| 30 | ✅ FIXED | Security | No Content Security Policy header |
+| 31 | ✅ FIXED | Security | Production source maps not disabled |
+| 32 | ✅ FIXED | Accessibility | a11y baseline not met |
 | 33 | 🟢 LOW | Code Quality | Sensitive inputs in global context |
 | 34 | 🟢 LOW | Security | No CSRF protection |
 
@@ -535,15 +535,16 @@ The application starts successfully even if critical environment variables (`DB_
 19. ⬜ Encrypt or externalise DB connection strings (Issue #23)
 20. ⬜ Implement multi-tenancy with org-level data isolation (Issue #20)
 21. ⬜ Distributed trigger coordination for horizontal scaling (Issue #13)
-22. ⬜ Enable TypeScript strict mode progressively (Issue #21)
+22. ✅ FIXED — Enable TypeScript strict mode (Issue #21)
 23. ✅ FIXED — Add env variable validation at startup (Issue #27)
+24. ✅ FIXED — Remove password fields from global React context (Issue #24)
 
 ### Sprint 5 — Quality gates
 24. ✅ FIXED — Add `zod` schema validation to auth routes (Issue #28)
 25. ⬜ Add unit and integration test suite (Issue #29)
 26. ✅ FIXED — Add `helmet` + CSP headers (Issue #30)
 27. ✅ FIXED — Disable production source maps (Issue #31)
-28. ⬜ Fix a11y issues (Issue #32)
+28. ✅ FIXED — Fix a11y issues (Issue #32)
 
 ---
 

@@ -7,7 +7,7 @@
  * The context is populated by the App component which remains the
  * single source of truth for state management.
  */
-import { createContext, useContext } from 'react';
+import { createContext, useContext, Dispatch, SetStateAction } from 'react';
 
 // ── Type ──────────────────────────────────────────────────────────────────────
 export interface AppContextType {
@@ -35,7 +35,7 @@ export interface AppContextType {
   // ── Pagination / Search ──────────────────────────────────────────────────────
   runsTotal: number;
   runsPage: number;
-  setRunsPage: (n: any) => void;
+  setRunsPage: Dispatch<SetStateAction<number>>;
   runsLimit: number;
   setRunsLimit: (n: any) => void;
   runSearch: string;
@@ -44,7 +44,7 @@ export interface AppContextType {
   setRunSort: (s: any) => void;
   auditTotal: number;
   auditPage: number;
-  setAuditPage: (n: any) => void;
+  setAuditPage: Dispatch<SetStateAction<number>>;
   auditLimit: number;
   setAuditLimit: (n: any) => void;
   auditSearch: string;
@@ -112,9 +112,9 @@ export interface AppContextType {
   editorPaletteCollapsed: boolean;
   setEditorPaletteCollapsed: (v: any) => void;
   workspacePopoverOpen: boolean;
-  setWorkspacePopoverOpen: (v: any) => void;
+  setWorkspacePopoverOpen: Dispatch<SetStateAction<boolean>>;
   selectedRunIds: string[];
-  setSelectedRunIds: (ids: any) => void;
+  setSelectedRunIds: Dispatch<SetStateAction<string[]>>;
   nodeTypes: any;
 
   // ── Inspector State ───────────────────────────────────────────────────────────
@@ -133,33 +133,20 @@ export interface AppContextType {
   setCurrentUser: (u: any) => void;
   authToken: string | null;
   setAuthToken: (t: string | null) => void;
-  loginUsername: string;
-  setLoginUsername: (s: any) => void;
-  loginPassword: string;
-  setLoginPassword: (s: any) => void;
-  loginError: string;
-  loginLoading: boolean;
-  showLoginPwd: boolean;
-  setShowLoginPwd: (v: any) => void;
 
   // ── Profile State ─────────────────────────────────────────────────────────────
   profileDisplayName: string;
   setProfileDisplayName: (s: any) => void;
-  profileCurrentPwd: string;
-  setProfileCurrentPwd: (s: any) => void;
-  profileNewPwd: string;
-  setProfileNewPwd: (s: any) => void;
-  profileConfirmPwd: string;
-  setProfileConfirmPwd: (s: any) => void;
+  // NOTE (MEDIUM #24): profileCurrentPwd / profileNewPwd / profileConfirmPwd are local state in ProfilePage
   profileShowPwd: boolean;
-  setProfileShowPwd: (v: any) => void;
+  setProfileShowPwd: Dispatch<SetStateAction<boolean>>;
   profileShowToken: boolean;
-  setProfileShowToken: (v: any) => void;
+  setProfileShowToken: Dispatch<SetStateAction<boolean>>;
   profileSaving: boolean;
   showNewUserPwd: boolean;
-  setShowNewUserPwd: (v: any) => void;
+  setShowNewUserPwd: Dispatch<SetStateAction<boolean>>;
   showResetPwd: boolean;
-  setShowResetPwd: (v: any) => void;
+  setShowResetPwd: Dispatch<SetStateAction<boolean>>;
   isLightTheme: boolean;
   sidebarCollapsed: boolean;
   setSidebarCollapsed: (v: any) => void;
@@ -174,9 +161,9 @@ export interface AppContextType {
   adminUserSearch: string;
   setAdminUserSearch: (s: any) => void;
   adminUserSort: string;
-  setAdminUserSort: (s: any) => void;
+  setAdminUserSort: Dispatch<SetStateAction<string>>;
   newUserForm: { username: string; password: string; role: string; display_name: string; sso_token: string };
-  setNewUserForm: (f: any) => void;
+  setNewUserForm: Dispatch<SetStateAction<{ username: string; password: string; role: string; display_name: string; sso_token: string }>>;
   newUserSaving: boolean;
   resetPwdTarget: any;
   setResetPwdTarget: (t: any) => void;
@@ -185,8 +172,8 @@ export interface AppContextType {
   resetPwdSaving: boolean;
 
   // ── Handlers: Auth ────────────────────────────────────────────────────────────
-  handleLoginSubmit: (e: React.FormEvent) => void;
-  handleSaveProfile: () => void;
+  // NOTE: handleLoginSubmit is NOT in context — login credentials are local to the login form
+  handleSaveProfile: (currentPwd?: string, newPwd?: string, confirmPwd?: string) => void;
   handleThemeToggle: () => void;
   saveThemeToServer: (isLight: boolean) => void;
   savePreference: (key: string, value: any) => Promise<void>;
