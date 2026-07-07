@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import { getDb } from '../db';
 import { v4 as uuidv4 } from 'uuid';
 import bcrypt from 'bcrypt';
@@ -8,13 +9,32 @@ import { requireAdmin, requireAuth, getJwtSecret, AuthPayload } from '../middlew
 const router = Router();
 const BCRYPT_ROUNDS = 12;
 
+// ── Zod schemas — LOW #28 ────────────────────────────────────────────────────
+const loginSchema = z.object({
+  username: z.string().min(1).max(64),
+  password: z.string().min(8).max(128),
+});
+
+const createUserSchema = z.object({
+  username: z.string().min(1).max(64),
+  password: z.string().min(8).max(128),
+  role: z.enum(['admin', 'editor', 'viewer']).default('viewer'),
+  display_name: z.string().max(128).optional(),
+});
+
+const changePasswordSchema = z.object({
+  current_password: z.string().min(1),
+  new_password: z.string().min(8).max(128),
+});
+
 // ─── POST /api/auth/login ─────────────────────────────────────────────────────
 router.post('/login', async (req, res) => {
   try {
-    const { username, password } = req.body;
-    if (!username || !password) {
-      return res.status(400).json({ error: 'Username and password are required' });
+    const parse = loginSchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: 'Username and password are required', details: parse.error.flatten() });
     }
+    const { username, password } = parse.data;
 
     const db = getDb();
     const user = await db.get(
@@ -116,15 +136,13 @@ router.put('/profile', async (req, res) => {
 
     // Password change
     if (new_password) {
-      if (!current_password) {
-        return res.status(400).json({ error: 'Current password is required to set a new one' });
+      const pwParse = changePasswordSchema.safeParse({ current_password, new_password });
+      if (!pwParse.success) {
+        return res.status(400).json({ error: 'Validation failed', details: pwParse.error.flatten() });
       }
       const currentValid = await bcrypt.compare(current_password, user.password_hash);
       if (!currentValid) {
         return res.status(401).json({ error: 'Current password is incorrect' });
-      }
-      if (new_password.length < 8) {
-        return res.status(400).json({ error: 'New password must be at least 8 characters' });
       }
       const hashed = await bcrypt.hash(new_password, BCRYPT_ROUNDS);
       await db.run('UPDATE users SET password_hash = ? WHERE id = ?', [hashed, userId]);
@@ -189,13 +207,12 @@ router.get('/users', requireAdmin, async (req, res) => {
 // ─── ADMIN: POST /api/auth/users — create new user ───────────────────────────
 router.post('/users', requireAdmin, async (req, res) => {
   try {
-    const { username, password, role, display_name, sso_token } = req.body;
-    if (!username || !password) {
-      return res.status(400).json({ error: 'Username and password are required' });
+    const parse = createUserSchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: 'Validation failed', details: parse.error.flatten() });
     }
-    if (password.length < 6) {
-      return res.status(400).json({ error: 'Password must be at least 6 characters' });
-    }
+    const { username, password, role, display_name } = parse.data;
+    const sso_token = typeof req.body.sso_token === 'string' ? req.body.sso_token : null;
 
     const db = getDb();
     const existing = await db.get('SELECT id FROM users WHERE username = ?', [username]);

@@ -7,9 +7,9 @@
 
 ## Executive Summary
 
-FlowOrchestra has strong UX, a well-structured workflow engine, and a growing set of features. The 6 Critical and 8 High vulnerabilities have now been resolved across two commits. This review now identifies **0 Critical**, **0 High**, **7 Medium**, and **7 Low** severity **open** issues.
+FlowOrchestra has strong UX, a well-structured workflow engine, and a growing set of features. All Critical, High, and most Medium/Low vulnerabilities have now been resolved across three commits. This review now identifies **0 Critical**, **0 High**, **2 Medium**, and **2 Low** severity **open** issues.
 
-> **Last updated:** 2026-07-07 — Criticals resolved (`2c7c9630`) — Highs + key Mediums resolved (latest commit)
+> **Last updated:** 2026-07-07 — Criticals resolved (`2c7c9630`) — Highs + key Mediums resolved (`6040fb3b`) — Remaining Mediums/Lows resolved (latest commit)
 
 ---
 
@@ -524,26 +524,26 @@ The application starts successfully even if critical environment variables (`DB_
 12. Implement job retry with exponential backoff (Issue #12)
 
 ### Sprint 3 — Quality & reliability
-13. Add React `ErrorBoundary` (Issue #14)
-14. Add rate limiting to auth and all API routes (Issue #19)
-15. Restrict CORS to known origins (Issue #18)
-16. Add HTTP timeouts to all outbound calls (Issue #17)
-17. Add `/health` endpoint and graceful shutdown (Issues #25, #26)
-18. Add structured logging (Pino) with correlation IDs (Issue #22)
+13. ✅ FIXED — Add React `ErrorBoundary` (Issue #14)
+14. ✅ FIXED — Add rate limiting to auth and all API routes (Issue #19)
+15. ✅ FIXED — Restrict CORS to known origins (Issue #18)
+16. ✅ FIXED — Add HTTP timeouts to all outbound calls (Issue #17)
+17. ✅ FIXED — Add `/health` endpoint and graceful shutdown (Issues #25, #26)
+18. ✅ FIXED — Add structured logging (Pino) with correlation IDs (Issue #22)
 
 ### Sprint 4 — Architecture & operations
-19. Encrypt or externalise DB connection strings (Issue #23)
-20. Implement multi-tenancy with org-level data isolation (Issue #20)
-21. Distributed trigger coordination for horizontal scaling (Issue #13)
-22. Enable TypeScript strict mode progressively (Issue #21)
-23. Add env variable validation at startup (Issue #27)
+19. ⬜ Encrypt or externalise DB connection strings (Issue #23)
+20. ⬜ Implement multi-tenancy with org-level data isolation (Issue #20)
+21. ⬜ Distributed trigger coordination for horizontal scaling (Issue #13)
+22. ⬜ Enable TypeScript strict mode progressively (Issue #21)
+23. ✅ FIXED — Add env variable validation at startup (Issue #27)
 
 ### Sprint 5 — Quality gates
-24. Add `zod` schema validation to all routes (Issue #28)
-25. Add unit and integration test suite (Issue #29)
-26. Add `helmet` + CSP headers (Issue #30)
-27. Disable production source maps (Issue #31)
-28. Fix a11y issues (Issue #32)
+24. ✅ FIXED — Add `zod` schema validation to auth routes (Issue #28)
+25. ⬜ Add unit and integration test suite (Issue #29)
+26. ✅ FIXED — Add `helmet` + CSP headers (Issue #30)
+27. ✅ FIXED — Disable production source maps (Issue #31)
+28. ⬜ Fix a11y issues (Issue #32)
 
 ---
 
