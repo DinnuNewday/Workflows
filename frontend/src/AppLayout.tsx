@@ -479,6 +479,231 @@ export function AppLayout() {
         </div>
       )}
 
+      {/* ── Create New Workflow Modal ───────────────────────────────────────── */}
+      {showWorkflowModal && (
+        <div className="modal-overlay">
+          <div className="modal-content glass" style={{ maxWidth: '850px', width: '90%' }}>
+            <div className="modal-header">
+              <h2 style={{ fontSize: '1.25rem', fontWeight: 700 }}>Create New Workflow</h2>
+              <button onClick={() => setShowWorkflowModal(false)} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>
+                <X size={20} />
+              </button>
+            </div>
+            <form onSubmit={handleCreateWorkflow} style={{ maxHeight: '75vh', overflowY: 'auto', paddingRight: '4px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
+                {/* Left: General & Trigger */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  <div className="form-group">
+                    <label className="form-label">Workflow Name</label>
+                    <input type="text" className="form-input" required value={newWorkflow.name}
+                      onChange={(e) => setNewWorkflow({ ...newWorkflow, name: e.target.value })}
+                      placeholder="E.g., Sync Bank Transactions" />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Description</label>
+                    <textarea className="form-textarea" rows={2} value={newWorkflow.description}
+                      onChange={(e) => setNewWorkflow({ ...newWorkflow, description: e.target.value })}
+                      placeholder="What operations does this sequence handle?" />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Trigger Event Type</label>
+                    <select className="form-select" value={newWorkflow.trigger_type}
+                      onChange={(e) => setNewWorkflow({ ...newWorkflow, trigger_type: e.target.value })}>
+                      <option value="manual">Manual Trigger Only (REST API / UI button)</option>
+                      <option value="webhook">HTTP Webhook Listener (Accepts JSON body POSTs)</option>
+                      <option value="file_watcher">Filesystem Watcher (Fires when file is created)</option>
+                      <option value="db_poller">Database Entry Watcher (Queries target DB table periodically)</option>
+                      <option value="timer">Timer / Scheduler Trigger (Interval or Calendar Schedule)</option>
+                    </select>
+                  </div>
+                  {newWorkflow.trigger_type === 'file_watcher' && (
+                    <fieldset style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '16px' }}>
+                      <legend style={{ fontSize: '0.8rem', fontWeight: 'bold', color: 'var(--accent-light)', padding: '0 8px' }}>File Trigger Config</legend>
+                      <div className="form-group">
+                        <label className="form-label">Watch Directory Path</label>
+                        <input type="text" className="form-input" required value={newWorkflow.trigger_config.folderPath}
+                          onChange={(e) => setNewWorkflow({ ...newWorkflow, trigger_config: { ...newWorkflow.trigger_config, folderPath: e.target.value } })}
+                          placeholder="E.g., D:/Projects/temp_watcher" />
+                      </div>
+                      <div className="form-group">
+                        <label className="form-label">File Pattern Glob</label>
+                        <input type="text" className="form-input" value={newWorkflow.trigger_config.pattern}
+                          onChange={(e) => setNewWorkflow({ ...newWorkflow, trigger_config: { ...newWorkflow.trigger_config, pattern: e.target.value } })}
+                          placeholder="E.g., *.json or *.*" />
+                      </div>
+                    </fieldset>
+                  )}
+                  {newWorkflow.trigger_type === 'db_poller' && (
+                    <fieldset style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '16px' }}>
+                      <legend style={{ fontSize: '0.8rem', fontWeight: 'bold', color: 'var(--accent-light)', padding: '0 8px' }}>Database Poller Config</legend>
+                      <div className="form-group">
+                        <label className="form-label">Target Database Type</label>
+                        <select className="form-select" value={newWorkflow.trigger_config.dbType}
+                          onChange={(e) => setNewWorkflow({ ...newWorkflow, trigger_config: { ...newWorkflow.trigger_config, dbType: e.target.value } })}>
+                          <option value="sqlite">SQLite</option>
+                          <option value="postgres">PostgreSQL</option>
+                          <option value="mssql">MSSQL</option>
+                        </select>
+                      </div>
+                      <div className="form-group">
+                        <label className="form-label">Connection String</label>
+                        <input type="text" className="form-input" required value={newWorkflow.trigger_config.connectionString}
+                          onChange={(e) => setNewWorkflow({ ...newWorkflow, trigger_config: { ...newWorkflow.trigger_config, connectionString: e.target.value } })}
+                          placeholder="Connection URL or sqlite file path" />
+                      </div>
+                      <div className="form-group">
+                        <label className="form-label">Polling Query SQL</label>
+                        <textarea className="form-textarea" rows={2} required value={newWorkflow.trigger_config.query}
+                          onChange={(e) => setNewWorkflow({ ...newWorkflow, trigger_config: { ...newWorkflow.trigger_config, query: e.target.value } })}
+                          placeholder="SELECT * FROM transactions WHERE status = 'pending' LIMIT 5" />
+                      </div>
+                      <div className="form-group">
+                        <label className="form-label">Polling Interval (ms)</label>
+                        <input type="number" className="form-input" min={1000} value={newWorkflow.trigger_config.intervalMs}
+                          onChange={(e) => setNewWorkflow({ ...newWorkflow, trigger_config: { ...newWorkflow.trigger_config, intervalMs: Number(e.target.value) } })} />
+                      </div>
+                    </fieldset>
+                  )}
+                  {newWorkflow.trigger_type === 'timer' && (
+                    <fieldset style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '16px' }}>
+                      <legend style={{ fontSize: '0.8rem', fontWeight: 'bold', color: 'var(--accent-light)', padding: '0 8px' }}>Timer / Calendar Config</legend>
+                      <div className="form-group">
+                        <label className="form-label">Timer Mode</label>
+                        <select className="form-select" value={newWorkflow.trigger_config.type || 'interval'}
+                          onChange={(e) => setNewWorkflow({ ...newWorkflow, trigger_config: { ...newWorkflow.trigger_config, type: e.target.value } })}>
+                          <option value="interval">Run at regular intervals</option>
+                          <option value="schedule">Run on calendar schedule</option>
+                        </select>
+                      </div>
+                      {(newWorkflow.trigger_config.type || 'interval') === 'interval' ? (
+                        <div className="form-group">
+                          <label className="form-label">Run every (Minutes)</label>
+                          <input type="number" className="form-input" min={1} value={newWorkflow.trigger_config.intervalMins || 5}
+                            onChange={(e) => setNewWorkflow({ ...newWorkflow, trigger_config: { ...newWorkflow.trigger_config, intervalMins: Number(e.target.value) } })} />
+                        </div>
+                      ) : (
+                        <>
+                          <div className="form-group">
+                            <label className="form-label">Frequency</label>
+                            <select className="form-select" value={newWorkflow.trigger_config.repeated || 'daily'}
+                              onChange={(e) => setNewWorkflow({ ...newWorkflow, trigger_config: { ...newWorkflow.trigger_config, repeated: e.target.value } })}>
+                              <option value="daily">Daily</option>
+                              <option value="weekly">Weekly</option>
+                              <option value="monthly">Monthly</option>
+                            </select>
+                          </div>
+                          <div className="form-group">
+                            <label className="form-label">Scheduled Time (HH:MM)</label>
+                            <input type="text" className="form-input" value={newWorkflow.trigger_config.time || '12:00'}
+                              onChange={(e) => setNewWorkflow({ ...newWorkflow, trigger_config: { ...newWorkflow.trigger_config, time: e.target.value } })} />
+                          </div>
+                        </>
+                      )}
+                    </fieldset>
+                  )}
+                </div>
+                {/* Right: Schemas & Auth */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  <div className="form-group">
+                    <label className="form-label">API Custom URL Alias (Optional)</label>
+                    <input type="text" className="form-input" value={newWorkflow.alias || ''}
+                      onChange={(e) => setNewWorkflow({ ...newWorkflow, alias: e.target.value })}
+                      placeholder="E.g., process-leads" />
+                    <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Trigger via <code>/api/workflows/alias/{'{alias}'}</code></span>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Authorization Token (Optional)</label>
+                    <input type="text" className="form-input" value={newWorkflow.auth_token || ''}
+                      onChange={(e) => setNewWorkflow({ ...newWorkflow, auth_token: e.target.value })}
+                      placeholder="E.g., custom_token_xyz" />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Input Variables Schema (JSON)</label>
+                    <textarea className="form-textarea" style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }} rows={4}
+                      value={newWorkflow.input_schema || ''}
+                      onChange={(e) => setNewWorkflow({ ...newWorkflow, input_schema: e.target.value })}
+                      placeholder={'{\n  "param": { "type": "string", "default": "" }\n}'} />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Result Schema (JSON)</label>
+                    <textarea className="form-textarea" style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }} rows={3}
+                      value={newWorkflow.result_schema || ''}
+                      onChange={(e) => setNewWorkflow({ ...newWorkflow, result_schema: e.target.value })}
+                      placeholder={'{\n  "success": { "type": "boolean" }\n}'} />
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '24px', borderTop: '1px solid var(--border-color)', paddingTop: '16px' }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setShowWorkflowModal(false)}>Cancel</button>
+                <button type="submit" className="btn btn-primary">Create Workflow</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── Save Version Modal ─────────────────────────────────────────────── */}
+      {showSaveVersionModal && activeWorkflow && (
+        <div className="modal-overlay" style={{ zIndex: 1600 }}>
+          <div className="modal-content glass" style={{ maxWidth: '420px', padding: '24px' }}>
+            <div className="modal-header" style={{ marginBottom: '12px' }}>
+              <h2 style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-main)' }}>Save Workflow Version</h2>
+              <button onClick={() => { setShowSaveVersionModal(false); setPostSaveAction(null); }}
+                style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>
+                <X size={18} />
+              </button>
+            </div>
+            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: '1.5', marginBottom: '24px' }}>
+              Would you like to increment the workflow version (creates a historical snapshot) or save directly to the current version ({activeWorkflow.version || 1})?
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <button className="btn btn-primary" onClick={() => executeSaveCanvas(true)} style={{ justifyContent: 'center' }}>
+                Create New Version (v{(activeWorkflow.version || 1) + 1})
+              </button>
+              <button className="btn btn-secondary" onClick={() => executeSaveCanvas(false)} style={{ justifyContent: 'center' }}>
+                Overwrite Current Version (v{activeWorkflow.version || 1})
+              </button>
+              <button className="btn btn-secondary" onClick={() => { setShowSaveVersionModal(false); setPostSaveAction(null); }}
+                style={{ justifyContent: 'center', border: 'none', background: 'transparent', color: 'var(--text-muted)' }}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Unsaved Changes Run Warning Modal ────────────────────────────── */}
+      {showRunWarningModal && (
+        <div className="modal-overlay" style={{ zIndex: 1600 }}>
+          <div className="modal-content glass" style={{ maxWidth: '420px', padding: '24px' }}>
+            <div className="modal-header" style={{ marginBottom: '12px' }}>
+              <h2 style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--warning)' }}>Unsaved Designer Changes</h2>
+              <button onClick={() => setShowRunWarningModal(false)}
+                style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>
+                <X size={18} />
+              </button>
+            </div>
+            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: '1.5', marginBottom: '24px' }}>
+              You have unsaved changes on the canvas. Running now will execute the last saved state.
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <button className="btn btn-primary" onClick={() => { setShowRunWarningModal(false); setPostSaveAction(() => () => executeRunFlow()); saveCanvas(); }}
+                style={{ justifyContent: 'center' }}>
+                Save Changes &amp; Run
+              </button>
+              <button className="btn btn-secondary" onClick={() => { setShowRunWarningModal(false); executeRunFlow(); }}
+                style={{ justifyContent: 'center' }}>
+                Run Last Saved Layout
+              </button>
+              <button className="btn btn-secondary" onClick={() => setShowRunWarningModal(false)}
+                style={{ justifyContent: 'center', border: 'none', background: 'transparent', color: 'var(--text-muted)' }}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Toast stack */}
       <div style={{ position: 'fixed', top: '20px', right: '20px', display: 'flex', flexDirection: 'column', gap: '8px', zIndex: 2000 }}>
         {toasts.map(t => (
