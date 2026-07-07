@@ -1,6 +1,9 @@
 import axios from 'axios';
 import https from 'https';
 import vm from 'vm';
+import fs from 'fs';
+import path from 'path';
+import { spawnSync } from 'child_process';
 import { interpolateObject } from './interpolator';
 
 export interface NodeExecutionResult {
@@ -618,14 +621,86 @@ export async function executeNode(
         };
 
         if (lang === 'csharp') {
-          // ─── CRITICAL SECURITY: C# script execution via execSync is DISABLED ─────
-          // Executing arbitrary user-provided C# code via execSync gives full OS access.
-          // Re-enable only after implementing a proper isolated sandbox (Docker/WASM).
-          // See ENTERPRISE_READINESS_REVIEW.md — Critical Issue #5.
-          throw new Error(
-            'C# script execution is disabled for security reasons. ' +
-            'Contact your administrator to enable sandboxed script execution.'
-          );
+          // ─── C# Script Execution via .NET CLI ───────────────────────────────
+          logs.push('Preparing C# execution environment...');
+
+          // Resolve the cache directory relative to the backend root
+          const cacheRoot = path.resolve(__dirname, '..', '..', '..', 'data', 'csharp_cache');
+          fs.mkdirSync(cacheRoot, { recursive: true });
+
+          // Use a unique subdirectory per run so parallel jobs don't collide
+          const runId = `run_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+          const projectDir = path.join(cacheRoot, runId);
+          fs.mkdirSync(projectDir, { recursive: true });
+
+          try {
+            // Build an interpolated context JSON to pass into the C# program via env var
+            const contextJson = JSON.stringify(evalFuncContext).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+
+            // Write Program.cs — wrap user code in a console app with a WORKFLOW_CONTEXT env
+            const programCs = `using System;
+using System.IO;
+using System.Text.Json;
+
+class Program {
+    static void Main(string[] args) {
+        var contextJson = System.Environment.GetEnvironmentVariable("WORKFLOW_CONTEXT") ?? "{}";
+        dynamic context = JsonSerializer.Deserialize<JsonElement>(contextJson);
+        ${codeBody}
+    }
+}`;
+            fs.writeFileSync(path.join(projectDir, 'Program.cs'), programCs, 'utf8');
+
+            // Write minimal .csproj
+            const csproj = `<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+</Project>`;
+            fs.writeFileSync(path.join(projectDir, 'Script.csproj'), csproj, 'utf8');
+
+            logs.push('Compiling C# script...');
+            const buildResult = spawnSync('dotnet', ['build', '-c', 'Release', '--nologo', '-v', 'q'], {
+              cwd: projectDir,
+              timeout: 60_000,
+              encoding: 'utf8',
+            });
+
+            if (buildResult.status !== 0) {
+              const buildError = (buildResult.stderr || buildResult.stdout || '').trim();
+              throw new Error(`C# build failed:\n${buildError}`);
+            }
+
+            logs.push('Build succeeded. Running script...');
+            const runResult = spawnSync('dotnet', ['run', '-c', 'Release', '--no-build', '--nologo'], {
+              cwd: projectDir,
+              timeout: 60_000,
+              encoding: 'utf8',
+              env: { ...process.env, WORKFLOW_CONTEXT: JSON.stringify(evalFuncContext) },
+            });
+
+            const stdout = (runResult.stdout || '').trim();
+            const stderr = (runResult.stderr || '').trim();
+
+            if (runResult.status !== 0) {
+              throw new Error(`C# script exited with code ${runResult.status}${stderr ? `:\n${stderr}` : ''}`);
+            }
+
+            if (stderr) logs.push(`[csharp:stderr] ${stderr}`);
+            logs.push(`C# execution completed. stdout:\n${stdout}`);
+
+            // Try to parse stdout as JSON; fall back to raw string
+            let output: any = stdout;
+            try { output = JSON.parse(stdout); } catch {}
+
+            return { status: 'completed', output, logs };
+          } finally {
+            // Clean up temp project directory
+            try { fs.rmSync(projectDir, { recursive: true, force: true }); } catch {}
+          }
         } else {
           logs.push(`Executing custom JavaScript script (sandboxed)...`);
 

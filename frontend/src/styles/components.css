@@ -10,6 +10,8 @@
   gap: 12px;
   flex-wrap: wrap;
   z-index: 9;
+  /* Subtle bottom shadow to separate from content */
+  box-shadow: 0 1px 0 var(--border-color), 0 2px 8px rgba(0,0,0,0.12);
 }
 
 .page-title-area {
@@ -55,12 +57,13 @@
 }
 
 .btn-secondary {
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--card-bg-alt);
   color: var(--text-main);
   border: 1px solid var(--border-color);
 }
 .btn-secondary:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--bg-tertiary);
+  border-color: var(--border-hover);
 }
 
 .btn-danger {
@@ -75,6 +78,13 @@
 }
 
 /* Cards & Dashboards */
+.card {
+  background: var(--card-bg);
+  border: 1px solid var(--border-card);
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+}
+
 .card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
@@ -92,6 +102,9 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  background: var(--card-bg);
+  border: 1px solid var(--border-card);
+  box-shadow: 0 2px 8px rgba(0,0,0,0.18);
 }
 
 .project-card:hover {
@@ -140,7 +153,7 @@
 }
 
 .form-input, .form-select, .form-textarea {
-  background: var(--bg-tertiary);
+  background: var(--card-bg-alt);
   border: 1px solid var(--border-color);
   border-radius: 6px;
   padding: 8px 12px;
@@ -153,7 +166,7 @@
 
 .form-select option,
 .form-input option {
-  background-color: var(--bg-secondary);
+  background-color: var(--card-bg);
   color: var(--text-main);
 }
 
