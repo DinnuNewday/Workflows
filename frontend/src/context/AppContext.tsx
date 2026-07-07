@@ -29,35 +29,35 @@ export interface AppContextType {
   nodeExecutions: any[];
   auditLogs: any[];
   showAuditLog: boolean;
-  setShowAuditLog: (v: boolean) => void;
+  setShowAuditLog: (v: any) => void;
   filteredProjects: any[];
 
   // ── Pagination / Search ──────────────────────────────────────────────────────
   runsTotal: number;
   runsPage: number;
-  setRunsPage: (n: number) => void;
+  setRunsPage: (n: any) => void;
   runsLimit: number;
-  setRunsLimit: (n: number) => void;
+  setRunsLimit: (n: any) => void;
   runSearch: string;
-  setRunSearch: (s: string) => void;
+  setRunSearch: (s: any) => void;
   runSort: string;
-  setRunSort: (s: string) => void;
+  setRunSort: (s: any) => void;
   auditTotal: number;
   auditPage: number;
-  setAuditPage: (n: number) => void;
+  setAuditPage: (n: any) => void;
   auditLimit: number;
-  setAuditLimit: (n: number) => void;
+  setAuditLimit: (n: any) => void;
   auditSearch: string;
-  setAuditSearch: (s: string) => void;
+  setAuditSearch: (s: any) => void;
   auditSort: string;
   projectSort: string;
-  setProjectSort: (s: string) => void;
+  setProjectSort: (s: any) => void;
   projectSearch: string;
-  setProjectSearch: (s: string) => void;
+  setProjectSearch: (s: any) => void;
   workflowSearch: string;
-  setWorkflowSearch: (s: string) => void;
+  setWorkflowSearch: (s: any) => void;
   workflowSort: string;
-  setWorkflowSort: (s: string) => void;
+  setWorkflowSort: (s: any) => void;
   workflowView: 'list' | 'card';
   setWorkflowView: (v: 'list' | 'card') => void;
 
@@ -70,16 +70,16 @@ export interface AppContextType {
 
   // ── Modal States ─────────────────────────────────────────────────────────────
   showProjectModal: boolean;
-  setShowProjectModal: (v: boolean) => void;
+  setShowProjectModal: (v: any) => void;
   newProject: { name: string; description: string };
   setNewProject: (p: any) => void;
   isEditingProject: boolean;
-  setIsEditingProject: (v: boolean) => void;
+  setIsEditingProject: (v: any) => void;
   editingProjectId: string | null;
   setEditingProjectId: (id: string | null) => void;
 
   showWorkflowModal: boolean;
-  setShowWorkflowModal: (v: boolean) => void;
+  setShowWorkflowModal: (v: any) => void;
   newWorkflow: any;
   setNewWorkflow: (w: any) => void;
 
@@ -89,9 +89,9 @@ export interface AppContextType {
   setEditingConfigWf: (w: any) => void;
 
   showRunWarningModal: boolean;
-  setShowRunWarningModal: (v: boolean) => void;
+  setShowRunWarningModal: (v: any) => void;
   showSaveVersionModal: boolean;
-  setShowSaveVersionModal: (v: boolean) => void;
+  setShowSaveVersionModal: (v: any) => void;
   postSaveAction: (() => void) | null;
   setPostSaveAction: (fn: (() => void) | null) => void;
 
@@ -103,18 +103,18 @@ export interface AppContextType {
   selectedNode: any;
   setSelectedNode: (n: any) => void;
   isDirty: boolean;
-  setIsDirty: (v: boolean) => void;
+  setIsDirty: (v: any) => void;
   isLocked: boolean;
-  setIsLocked: (v: boolean) => void;
+  setIsLocked: (v: any) => void;
   reactFlowInstance: any;
   pastStates: any[];
   futureStates: any[];
   editorPaletteCollapsed: boolean;
-  setEditorPaletteCollapsed: (v: boolean) => void;
+  setEditorPaletteCollapsed: (v: any) => void;
   workspacePopoverOpen: boolean;
-  setWorkspacePopoverOpen: (v: boolean) => void;
+  setWorkspacePopoverOpen: (v: any) => void;
   selectedRunIds: string[];
-  setSelectedRunIds: (ids: string[]) => void;
+  setSelectedRunIds: (ids: any) => void;
   nodeTypes: any;
 
   // ── Inspector State ───────────────────────────────────────────────────────────
@@ -134,45 +134,45 @@ export interface AppContextType {
   authToken: string | null;
   setAuthToken: (t: string | null) => void;
   loginUsername: string;
-  setLoginUsername: (s: string) => void;
+  setLoginUsername: (s: any) => void;
   loginPassword: string;
-  setLoginPassword: (s: string) => void;
+  setLoginPassword: (s: any) => void;
   loginError: string;
   loginLoading: boolean;
   showLoginPwd: boolean;
-  setShowLoginPwd: (v: boolean) => void;
+  setShowLoginPwd: (v: any) => void;
 
   // ── Profile State ─────────────────────────────────────────────────────────────
   profileDisplayName: string;
-  setProfileDisplayName: (s: string) => void;
+  setProfileDisplayName: (s: any) => void;
   profileCurrentPwd: string;
-  setProfileCurrentPwd: (s: string) => void;
+  setProfileCurrentPwd: (s: any) => void;
   profileNewPwd: string;
-  setProfileNewPwd: (s: string) => void;
+  setProfileNewPwd: (s: any) => void;
   profileConfirmPwd: string;
-  setProfileConfirmPwd: (s: string) => void;
+  setProfileConfirmPwd: (s: any) => void;
   profileShowPwd: boolean;
-  setProfileShowPwd: (v: boolean) => void;
+  setProfileShowPwd: (v: any) => void;
   profileShowToken: boolean;
-  setProfileShowToken: (v: boolean) => void;
+  setProfileShowToken: (v: any) => void;
   profileSaving: boolean;
   showNewUserPwd: boolean;
-  setShowNewUserPwd: (v: boolean) => void;
+  setShowNewUserPwd: (v: any) => void;
   showResetPwd: boolean;
-  setShowResetPwd: (v: boolean) => void;
+  setShowResetPwd: (v: any) => void;
   isLightTheme: boolean;
   sidebarCollapsed: boolean;
-  setSidebarCollapsed: (v: boolean) => void;
+  setSidebarCollapsed: (v: any) => void;
 
   // ── Admin State ───────────────────────────────────────────────────────────────
   adminUsers: any[];
   adminUsersLoading: boolean;
   showAddUserModal: boolean;
-  setShowAddUserModal: (v: boolean) => void;
+  setShowAddUserModal: (v: any) => void;
   adminActiveTab: string;
   setAdminActiveTab: (t: any) => void;
   adminUserSearch: string;
-  setAdminUserSearch: (s: string) => void;
+  setAdminUserSearch: (s: any) => void;
   adminUserSort: string;
   setAdminUserSort: (s: any) => void;
   newUserForm: { username: string; password: string; role: string; display_name: string; sso_token: string };
@@ -181,17 +181,24 @@ export interface AppContextType {
   resetPwdTarget: any;
   setResetPwdTarget: (t: any) => void;
   resetPwdValue: string;
-  setResetPwdValue: (s: string) => void;
+  setResetPwdValue: (s: any) => void;
   resetPwdSaving: boolean;
 
   // ── Handlers: Auth ────────────────────────────────────────────────────────────
   handleLoginSubmit: (e: React.FormEvent) => void;
   handleSaveProfile: () => void;
   handleThemeToggle: () => void;
+  saveThemeToServer: (isLight: boolean) => void;
   savePreference: (key: string, value: any) => Promise<void>;
   handleAddUser: () => void;
   handleResetPassword: () => void;
   handleToggleUserStatus: (user: any) => void;
+
+  // ── Missing setters ───────────────────────────────────────────────────────────
+  setIsLightTheme: (v: any) => void;
+  setAuditLogs: (v: any) => void;
+  setAuditSort: (v: string) => void;
+  setAuditTotal: (v: any) => void;
 
   // ── Handlers: Projects ───────────────────────────────────────────────────────
   fetchProjects: () => void;
