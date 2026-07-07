@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { 
   ReactFlow, 
   MiniMap, 
@@ -141,35 +141,18 @@ export default function App() {
   const [workflowSort, setWorkflowSort] = useState('date-desc');
   const [workflowView, setWorkflowView] = useState<'list' | 'card'>('list');
   const [workspacePopoverOpen, setWorkspacePopoverOpen] = useState(false);
+  const [editorPaletteCollapsed, setEditorPaletteCollapsed] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
   const [selectedRunIds, setSelectedRunIds] = useState<string[]>([]);
   const [reactFlowInstance, setReactFlowInstance] = useState<any>(null);
-  const paletteRef = useRef<HTMLDivElement>(null);
-  const [paletteScroll, setPaletteScroll] = useState({ left: false, right: false });
 
-  const checkPaletteScroll = useCallback(() => {
-    const el = paletteRef.current;
-    if (!el) return;
-    setPaletteScroll({
-      left: el.scrollLeft > 4,
-      right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4,
-    });
-  }, []);
-
-  const scrollPalette = (delta: number) => {
-    const el = paletteRef.current;
-    if (!el) return;
-    el.scrollBy({ left: delta, behavior: 'smooth' });
-  };
-
-  // Check palette scroll state on editor page entry / resize
+  // Cleanup on editor page
   useEffect(() => {
     if (page === 'editor') {
-      // short delay so the DOM has rendered
-      const t = setTimeout(checkPaletteScroll, 80);
+      const t = setTimeout(() => {}, 80);
       return () => clearTimeout(t);
     }
-  }, [page, checkPaletteScroll]);
+  }, [page]);
   const [inspectorFlowInstance, setInspectorFlowInstance] = useState<any>(null);
 
   // Read-only / Run Inspector States
@@ -1223,11 +1206,9 @@ export default function App() {
     setIsDirty(true);
   };
 
-  // Drag and drop actions palette helpers
-  const onDragStart = (event: React.DragEvent, nodeType: string) => {
-    event.dataTransfer.setData('application/reactflow', nodeType);
-    event.dataTransfer.effectAllowed = 'move';
-  };
+  // Drag and drop retained for canvas onDrop handler
+  // @ts-ignore – retained for drag-to-canvas feature
+  const _onDragStart = (_event: React.DragEvent, _nodeType: string) => {};
 
   const onDragOver = useCallback((event: React.DragEvent) => {
     event.preventDefault();
@@ -1803,6 +1784,13 @@ export default function App() {
                                     className={`sidebar-popover-item ${isSelected ? 'active' : ''}`}
                                     onClick={() => { handleSelectWorkflow(w); }}
                                   >
+                                    {/* Status dot */}
+                                    <div style={{
+                                      width: '7px', height: '7px', borderRadius: '50%', flexShrink: 0,
+                                      background: w.active === 1 ? 'var(--success)' : 'var(--danger)',
+                                      boxShadow: w.active === 1 ? '0 0 5px var(--success)' : '0 0 4px var(--danger-glow)',
+                                      opacity: w.active === 1 ? 1 : 0.7,
+                                    }} />
                                     <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                                       color: w.active !== 1 ? 'var(--text-dark)' : undefined }}>
                                       {w.name}
@@ -1875,18 +1863,22 @@ export default function App() {
                         <div key={w.id} className="sidebar-tree-leaf">
                           <div
                             className={`nav-item ${isSelected && page !== 'runs' && page !== 'workflow_settings' ? 'active' : ''}`}
-                            style={{ fontSize: '0.8rem', padding: '7px 10px' }}
+                            style={{ fontSize: '0.8rem', padding: '7px 10px', display: 'flex', alignItems: 'center', gap: '7px' }}
                             onClick={() => handleSelectWorkflow(w)}
                           >
+                            {/* Active/inactive status dot */}
+                            <div style={{
+                              width: '7px', height: '7px', borderRadius: '50%', flexShrink: 0,
+                              background: w.active === 1 ? 'var(--success)' : 'var(--danger)',
+                              boxShadow: w.active === 1 ? '0 0 5px var(--success)' : '0 0 4px var(--danger-glow)',
+                              opacity: w.active === 1 ? 1 : 0.7,
+                            }} />
                             <span style={{
                               overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1,
                               color: w.active === 1 ? undefined : 'var(--text-dark)'
                             }}>
                               {w.name}
                             </span>
-                            {w.active !== 1 && (
-                              <span style={{ fontSize: '0.6rem', color: 'var(--text-dark)', textTransform: 'uppercase', flexShrink: 0 }}>off</span>
-                            )}
                           </div>
 
                           {isSelected && (
@@ -2877,10 +2869,9 @@ export default function App() {
                                   </button>
                                   <button
                                     className="btn btn-primary"
-                                    disabled={wfLocked}
-                                    style={{ height: '30px', padding: '0 14px', fontSize: '0.76rem', gap: '5px', opacity: wfLocked ? 0.4 : 1, cursor: wfLocked ? 'not-allowed' : 'pointer' }}
-                                    onClick={(e) => { if (wfLocked) { e.stopPropagation(); return; } handleRunWorkflowDirect(w, e); }}
-                                    title={wfLocked ? 'Unlock to run' : 'Run workflow now'}
+                                    style={{ height: '30px', padding: '0 14px', fontSize: '0.76rem', gap: '5px' }}
+                                    onClick={(e) => handleRunWorkflowDirect(w, e)}
+                                    title="Run workflow now"
                                   >
                                     <Play size={12} /><span>Run</span>
                                   </button>
@@ -2982,10 +2973,9 @@ export default function App() {
                                 <div className="wf-card-footer-inner">
                                   <button
                                     className="btn btn-primary"
-                                    disabled={wfLocked}
-                                    style={{ height: '26px', padding: '0 11px', fontSize: '0.72rem', gap: '4px', flexShrink: 0, opacity: wfLocked ? 0.4 : 1, cursor: wfLocked ? 'not-allowed' : 'pointer' }}
-                                    onClick={(e) => { if (wfLocked) { e.stopPropagation(); return; } e.stopPropagation(); handleRunWorkflowDirect(w, e); }}
-                                    title={wfLocked ? 'Unlock to run' : 'Run workflow now'}
+                                    style={{ height: '26px', padding: '0 11px', fontSize: '0.72rem', gap: '4px', flexShrink: 0 }}
+                                    onClick={(e) => { e.stopPropagation(); handleRunWorkflowDirect(w, e); }}
+                                    title="Run workflow now"
                                   >
                                     <Play size={11} /><span>Run</span>
                                   </button>
@@ -3069,9 +3059,8 @@ export default function App() {
         {page === 'editor' && activeWorkflow && (
           <div style={{ display: 'flex', flex: 1, flexDirection: 'column', height: 'calc(100vh - 56px)', overflow: 'hidden' }}>
 
-            {/* ── Editor Top Bar ───────────────────────────────────────────── */}
+            {/* ── Editor Top Bar (no palette — palette is on the left) ──────── */}
             <div className="editor-topbar">
-
               {/* Left: back + workflow name */}
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
                 <button className="editor-topbar-btn" onClick={() => setPage('workflows')} title="Back to workflows">
@@ -3081,73 +3070,20 @@ export default function App() {
                   <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-main)', lineHeight: 1.2 }}>{activeWorkflow.name}</div>
                   <div style={{ fontSize: '0.66rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                     {activeWorkflow.trigger_type.replace('_', ' ')} trigger
+                    {isLocked && <span style={{ marginLeft: '6px', color: 'var(--warning)' }}>· Locked</span>}
                   </div>
                 </div>
               </div>
 
-              {/* Centre: node palette with scroll arrows */}
-              <div style={{ flex: 1, display: 'flex', alignItems: 'center', minWidth: 0, position: 'relative' }}>
-                {/* Left scroll arrow */}
-                {paletteScroll.left && (
-                  <button className="palette-scroll-btn palette-scroll-btn--left" onClick={() => scrollPalette(-220)} title="Scroll left">
-                    <ChevronLeft size={13} />
-                  </button>
-                )}
-
-                <div className="editor-palette-bar" ref={paletteRef} onScroll={checkPaletteScroll}
-                  style={{ scrollbarWidth: 'none' } as React.CSSProperties}
-                >
-                  <span className="editor-palette-label">Add Step</span>
-                  <div className="editor-palette-divider" />
-                  {[
-                    { type: 'auth',      icon: <Key size={13} />,       label: 'Auth',      color: '#eab308',          desc: 'Generate JWT / bearer tokens for API calls' },
-                    { type: 'api',       icon: <Send size={13} />,      label: 'REST API',  color: 'var(--accent)',     desc: 'Make HTTP requests to any REST endpoint' },
-                    { type: 'db_sp',     icon: <Database size={13} />,  label: 'DB / SP',   color: 'var(--info)',       desc: 'Run SQL queries or stored procedures' },
-                    { type: 'condition', icon: <GitBranch size={13} />, label: 'Condition', color: 'var(--warning)',    desc: 'Branch execution on expression evaluation' },
-                    { type: 'loop',      icon: <RefreshCw size={13} />, label: 'Loop',      color: '#f472b6',           desc: 'Iterate over an array or repeat steps' },
-                    { type: 'script',    icon: <Terminal size={13} />,  label: 'Script',    color: '#a855f7',           desc: 'Execute custom JavaScript or C# code' },
-                    { type: 'wait',      icon: <Clock size={13} />,     label: 'Wait',      color: '#38bdf8',           desc: 'Pause execution for a set duration' },
-                  ].map(({ type, icon, label, color, desc }) => (
-                    <button
-                      key={type}
-                      className={`editor-palette-chip${isLocked ? ' editor-palette-chip--locked' : ''}`}
-                      draggable={!isLocked}
-                      disabled={isLocked}
-                      onDragStart={isLocked ? undefined : (e) => onDragStart(e, type)}
-                      onClick={isLocked ? undefined : () => addNodeToCanvas(type)}
-                    >
-                      <span style={{ color: isLocked ? 'var(--text-dark)' : color, display: 'flex', alignItems: 'center' }}>{icon}</span>
-                      <span>{label}</span>
-                      {!isLocked && <span className="editor-palette-chip-tooltip">{desc}</span>}
-                    </button>
-                  ))}
-                </div>
-
-                {/* Right scroll arrow */}
-                {paletteScroll.right && (
-                  <button className="palette-scroll-btn palette-scroll-btn--right" onClick={() => scrollPalette(220)} title="Scroll right">
-                    <ChevronRight size={13} />
-                  </button>
-                )}
-              </div>
+              <div style={{ flex: 1 }} />
 
               {/* Right: action controls */}
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
                 <div className="editor-topbar-btn-group">
-                  <button
-                    className="editor-topbar-btn"
-                    disabled={pastStates.length === 0}
-                    onClick={handleUndo}
-                    title="Undo (Ctrl+Z)"
-                  >
+                  <button className="editor-topbar-btn" disabled={pastStates.length === 0} onClick={handleUndo} title="Undo (Ctrl+Z)">
                     <Undo size={14} style={{ opacity: pastStates.length === 0 ? 0.35 : 1 }} />
                   </button>
-                  <button
-                    className="editor-topbar-btn"
-                    disabled={futureStates.length === 0}
-                    onClick={handleRedo}
-                    title="Redo (Ctrl+Y)"
-                  >
+                  <button className="editor-topbar-btn" disabled={futureStates.length === 0} onClick={handleRedo} title="Redo (Ctrl+Y)">
                     <Redo size={14} style={{ opacity: futureStates.length === 0 ? 0.35 : 1 }} />
                   </button>
                 </div>
@@ -3157,29 +3093,19 @@ export default function App() {
                   onClick={async () => {
                     const next = !isLocked;
                     setIsLocked(next);
-                    // Auto-persist lock state to the workflow immediately
                     if (activeWorkflow) {
                       try {
                         const updatedConfig = { ...(activeWorkflow.trigger_config || {}), isLocked: next };
                         await axios.put(`/api/workflows/${activeWorkflow.id}`, {
-                          name: activeWorkflow.name,
-                          description: activeWorkflow.description,
-                          trigger_type: activeWorkflow.trigger_type,
-                          trigger_config: updatedConfig,
-                          input_schema: activeWorkflow.input_schema,
-                          result_schema: activeWorkflow.result_schema,
-                          alias: activeWorkflow.alias,
-                          auth_token: activeWorkflow.auth_token,
-                          nodes,
-                          edges,
-                          createNewVersion: false
+                          name: activeWorkflow.name, description: activeWorkflow.description,
+                          trigger_type: activeWorkflow.trigger_type, trigger_config: updatedConfig,
+                          input_schema: activeWorkflow.input_schema, result_schema: activeWorkflow.result_schema,
+                          alias: activeWorkflow.alias, auth_token: activeWorkflow.auth_token,
+                          nodes, edges, createNewVersion: false
                         });
                         setActiveWorkflow((prev: any) => ({ ...prev, trigger_config: updatedConfig }));
                         showToast(next ? 'Canvas locked' : 'Canvas unlocked', 'info');
-                      } catch {
-                        // fallback: mark dirty so user can save manually
-                        setIsDirty(true);
-                      }
+                      } catch { setIsDirty(true); }
                     }
                   }}
                   title={isLocked ? 'Unlock canvas' : 'Lock canvas'}
@@ -3188,84 +3114,139 @@ export default function App() {
                   <span>{isLocked ? 'Locked' : 'Lock'}</span>
                 </button>
 
-                <button
-                  className="editor-topbar-btn"
-                  onClick={() => { setEditingConfigWf({ ...activeWorkflow }); setPage('workflow_settings'); }}
-                  title="Workflow settings"
-                >
-                  <Settings size={14} />
-                  <span>Settings</span>
+                <button className="editor-topbar-btn" onClick={() => { setEditingConfigWf({ ...activeWorkflow }); setPage('workflow_settings'); }} title="Workflow settings">
+                  <Settings size={14} /><span>Settings</span>
                 </button>
 
                 <button
                   className={`editor-topbar-btn editor-topbar-btn--save${isDirty ? ' dirty' : ''}`}
-                  onClick={saveCanvas}
-                  disabled={!isDirty}
+                  onClick={saveCanvas} disabled={!isDirty}
                   title={isDirty ? 'Save changes' : 'No unsaved changes'}
                 >
-                  <Save size={14} />
-                  <span>Save</span>
+                  <Save size={14} /><span>Save</span>
                   {isDirty && <span className="editor-save-dot" />}
                 </button>
 
                 <button className="editor-topbar-btn editor-topbar-btn--run" onClick={runTestWorkflow}>
-                  <Play size={14} />
-                  <span>Run Flow</span>
+                  <Play size={14} /><span>Run Flow</span>
                 </button>
               </div>
             </div>
 
-            {/* ── Canvas + Config Drawer row ────────────────────────────────── */}
-            <div style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}>
+            {/* ── Canvas row: [Canvas overlaid by floating palette] | [Config drawer] ── */}
+            <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
 
-              {/* React Flow Editor */}
+              {/* ── Canvas + Floating Palette ──────────────────────────────────── */}
               <div style={{ flex: 1, height: '100%', position: 'relative', minWidth: 0 }}>
+
+                {/* React Flow Canvas */}
                 <ReactFlow
-                  nodes={nodes}
-                  edges={edges}
-                  onNodesChange={onNodesChange}
-                  onEdgesChange={onEdgesChange}
-                  onConnect={onConnect}
-                  nodeTypes={nodeTypes}
-                  onNodeClick={onNodeClick}
-                  onEdgeClick={onEdgeClick}
-                  onInit={onInitReactFlow}
-                  onDragOver={onDragOver}
-                  onDrop={onDrop}
-                  fitView
-                  fitViewOptions={{ maxZoom: 1.2 }}
-                  nodesDraggable={!isLocked}
-                  nodesConnectable={!isLocked}
+                  nodes={nodes} edges={edges}
+                  onNodesChange={onNodesChange} onEdgesChange={onEdgesChange}
+                  onConnect={onConnect} nodeTypes={nodeTypes}
+                  onNodeClick={onNodeClick} onEdgeClick={onEdgeClick}
+                  onInit={onInitReactFlow} onDragOver={onDragOver} onDrop={onDrop}
+                  fitView fitViewOptions={{ maxZoom: 1.2 }}
+                  nodesDraggable={!isLocked} nodesConnectable={!isLocked}
                 >
                   <Controls />
                   <MiniMap style={{ backgroundColor: 'var(--bg-secondary)', border: '1px solid var(--border-color)' }} />
                   <Background color="var(--text-muted)" gap={16} size={1} />
                 </ReactFlow>
+
+                {/* ── Floating palette toggle tab ─────────────────────────── */}
+                {!editorPaletteCollapsed === false && (
+                  <button
+                    className="palette-float-tab"
+                    onClick={() => setEditorPaletteCollapsed(false)}
+                    title="Open Add Step panel"
+                  >
+                    <Plus size={14} />
+                    <span>Add Step</span>
+                  </button>
+                )}
+
+                {/* ── Floating palette panel ──────────────────────────────── */}
+                <div className={`palette-float-panel${editorPaletteCollapsed ? ' palette-float-panel--hidden' : ''}`}>
+                  {/* Panel header */}
+                  <div className="palette-float-header">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+                      <Plus size={13} style={{ color: 'var(--accent-light)', flexShrink: 0 }} />
+                      <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-main)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>Add Step</span>
+                    </div>
+                    <button
+                      className="palette-float-close"
+                      onClick={() => setEditorPaletteCollapsed(true)}
+                      title="Close panel"
+                    >
+                      <ChevronLeft size={13} />
+                    </button>
+                  </div>
+
+                  {/* Divider */}
+                  <div style={{ height: '1px', background: 'var(--border-color)', margin: '0' }} />
+
+                  {/* Node list */}
+                  <div className="palette-float-body">
+                    {[
+                      { type: 'auth',      icon: <Key size={15} />,       label: 'Auth Token',  color: '#eab308', desc: 'Generate JWT / bearer tokens for downstream API calls' },
+                      { type: 'api',       icon: <Send size={15} />,      label: 'REST API',    color: 'var(--accent)', desc: 'Make HTTP GET / POST / PUT / DELETE requests to any endpoint' },
+                      { type: 'db_sp',     icon: <Database size={15} />,  label: 'DB / SP',     color: 'var(--info)', desc: 'Execute SQL queries or stored procedures against a database' },
+                      { type: 'condition', icon: <GitBranch size={15} />, label: 'Condition',   color: 'var(--warning)', desc: 'Branch the flow based on a JS expression result' },
+                      { type: 'loop',      icon: <RefreshCw size={15} />, label: 'Loop',        color: '#f472b6', desc: 'Iterate over an array, repeating the child steps for each item' },
+                      { type: 'script',    icon: <Terminal size={15} />,  label: 'Script',      color: '#a855f7', desc: 'Run a custom JavaScript or C# code block inline' },
+                      { type: 'wait',      icon: <Clock size={15} />,     label: 'Wait / Delay',color: '#38bdf8', desc: 'Pause execution for a fixed number of seconds before continuing' },
+                    ].map(({ type, icon, label, color, desc }) => (
+                      <button
+                        key={type}
+                        className={`palette-float-item${isLocked ? ' palette-float-item--locked' : ''}`}
+                        disabled={isLocked}
+                        onClick={isLocked ? undefined : () => addNodeToCanvas(type)}
+                        title={isLocked ? 'Canvas is locked' : `${label} — ${desc}`}
+                      >
+                        <span className="palette-float-item-icon" style={{ background: `${color}18`, border: `1px solid ${color}44`, color }}>
+                          {icon}
+                        </span>
+                        <div className="palette-float-item-text">
+                          <span className="palette-float-item-label">{label}</span>
+                          <span className="palette-float-item-desc">{desc}</span>
+                        </div>
+                      </button>
+                    ))}
+
+                    {isLocked && (
+                      <div style={{ padding: '10px 12px', fontSize: '0.7rem', color: 'var(--warning)', display: 'flex', alignItems: 'center', gap: '6px', background: 'rgba(245,158,11,0.06)', borderTop: '1px solid rgba(245,158,11,0.15)', marginTop: '4px' }}>
+                        <Lock size={11} /> Canvas is locked — unlock to add steps
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Toggle tab when panel is closed */}
+                {editorPaletteCollapsed && (
+                  <button
+                    className="palette-float-tab"
+                    onClick={() => setEditorPaletteCollapsed(false)}
+                    title="Open Add Step panel"
+                  >
+                    <Plus size={13} />
+                    <span>Add Step</span>
+                  </button>
+                )}
               </div>
 
-              {/* Config Drawer — only shows on node click */}
+              {/* ── Config Drawer — only shows on node click ───────────────────── */}
               {selectedNode && (
-                <div className="config-drawer-panel" style={{
-                  width: '28%',
-                  minWidth: '260px',
-                  maxWidth: '480px',
-                  height: '100%',
-                  flexShrink: 0,
-                  borderLeft: '1px solid var(--border-color)',
-                  overflow: 'hidden'
-                }}>
+                <div className="config-drawer-panel" style={{ width: '28%', minWidth: '260px', maxWidth: '480px', height: '100%', flexShrink: 0, borderLeft: '1px solid var(--border-color)', overflow: 'hidden' }}>
                   <NodeConfigurator
-                    node={selectedNode}
-                    onChange={handleConfiguratorChange}
-                    onClose={() => setSelectedNode(null)}
-                    onDelete={deleteNode}
-                    allNodes={nodes}
-                  isLocked={isLocked}
-                />
-              </div>
-            )}
-          </div>{/* /canvas+drawer row */}
-        </div>
+                    node={selectedNode} onChange={handleConfiguratorChange}
+                    onClose={() => setSelectedNode(null)} onDelete={deleteNode}
+                    allNodes={nodes} isLocked={isLocked}
+                  />
+                </div>
+              )}
+            </div>{/* /canvas+drawer row */}
+          </div>
         )}
 
         {/* History Runs List page */}
