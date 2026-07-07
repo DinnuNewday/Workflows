@@ -755,11 +755,18 @@ export default function App() {
     }
   };
 
+  // Stable navigate ref — populated by NavigateCapture inside the Router
+  const navigateRef = useRef<any>(null);
+
   // Navigations
   const handleSelectProject = (project: any) => {
     setActiveProject(project);
     fetchWorkflows(project.id);
-    setPage('workflows');
+    if (navigateRef.current) {
+      navigateRef.current(buildRoute.workflows(project.id));
+    } else {
+      setPage('workflows');
+    }
   };
 
   const handleSelectWorkflow = async (workflow: any) => {
@@ -786,10 +793,17 @@ export default function App() {
       setSelectedNode(null);
       setPastStates([]);
       setFutureStates([]);
-      setPage('editor');
 
       // Restore lock state
       setIsLocked(locked);
+
+      // Navigate to the editor URL
+      const projectId = activeProject?.id;
+      if (navigateRef.current && projectId) {
+        navigateRef.current(buildRoute.editor(projectId, freshWorkflow.id));
+      } else {
+        setPage('editor');
+      }
 
       // Always fitView with constrained zoom — never restore saved viewport
       setTimeout(() => {
@@ -807,7 +821,11 @@ export default function App() {
     setRunsPage(1);
     setRunSearch('');
     setShowAuditLog(false);
-    setPage('runs');
+    if (navigateRef.current && activeProject?.id) {
+      navigateRef.current(buildRoute.runs(activeProject.id, workflow.id));
+    } else {
+      setPage('runs');
+    }
   };
 
   const fetchAuditLogs = async (pageNum = 1, pageSize = 50, searchStr = '', sortStr = 'deleted-desc') => {
@@ -885,7 +903,7 @@ export default function App() {
     }
   };
 
-  const handleViewRunInspector = (runId: string) => {
+  const handleViewRunInspector = (runId: string, projectIdOverride?: string) => {
     setActiveRunId(runId);
     setNodes([]);
     setEdges([]);
@@ -894,7 +912,12 @@ export default function App() {
     setExpandedExecId(null);
     setInspectorFlowInstance(null);
     fetchRunDetails(runId, true);
-    setPage('inspector');
+    const pid = projectIdOverride || activeProject?.id;
+    if (navigateRef.current && pid) {
+      navigateRef.current(buildRoute.inspector(pid, runId));
+    } else {
+      setPage('inspector');
+    }
   };
 
   // CRUD API Calls
@@ -997,7 +1020,11 @@ export default function App() {
         fetchWorkflows(activeProject.id);
       }
       if (page === 'workflow_settings') {
-        setPage('editor');
+        if (navigateRef.current && activeProject?.id && updatedWf?.id) {
+          navigateRef.current(buildRoute.editor(activeProject.id, updatedWf.id));
+        } else {
+          setPage('editor');
+        }
       }
     } catch (err: any) {
       console.error('Error saving workflow config:', err);
@@ -1757,11 +1784,13 @@ export default function App() {
     handleViewRunInspector, handleDeleteRun, handleRerunRun, handleBulkDelete,
     getSortIndicator, getAuditSortIndicator,
     handleToggleRunSort, handleToggleAuditSort,
+    navigateRef,
   } as any;
 
   return (
     <AppContext.Provider value={contextValue}>
       <BrowserRouter>
+        <NavigateCapture navigateRef={navigateRef} />
         <RouterSync />
         <Routes>
           {/* Unauthenticated */}
@@ -1846,6 +1875,13 @@ function LoginView() {
   );
 }
 
+// ── Navigate capture — populates navigateRef from inside the Router ───────────
+function NavigateCapture({ navigateRef }: { navigateRef: React.MutableRefObject<any> }) {
+  const nav = useNavigate();
+  React.useEffect(() => { navigateRef.current = nav; }, [nav]);
+  return null;
+}
+
 // ── Router sync hook — keeps page state in sync with URL ───────────────────────
 function RouterSync() {
   const ctx = useAppContext();
@@ -1872,8 +1908,17 @@ function WorkflowsPageWrapper() {
   const ctx = useAppContext();
   const navigate = useNavigate();
 
+  // Fetch projects if not yet loaded (e.g. direct URL visit / refresh)
+  React.useEffect(() => {
+    if (ctx.projects.length === 0 && ctx.currentUser) {
+      ctx.fetchProjects();
+    }
+  }, []);
+
   React.useEffect(() => {
     if (!projectId) return;
+    // Wait until projects have been fetched before deciding to redirect
+    if (ctx.projects.length === 0) return;
     if (ctx.activeProject?.id !== projectId) {
       const found = ctx.projects.find((p: any) => p.id === projectId);
       if (found) {
@@ -1882,6 +1927,8 @@ function WorkflowsPageWrapper() {
       } else {
         navigate(buildRoute.home());
       }
+    } else if (ctx.workflows.length === 0) {
+      ctx.fetchWorkflows(projectId);
     }
   }, [projectId, ctx.projects]);
 
@@ -1899,6 +1946,7 @@ function EditorPageWrapper() {
 
   React.useEffect(() => {
     if (!projectId || ctx.activeProject?.id === projectId) return;
+    if (ctx.projects.length === 0) return;
     const found = ctx.projects.find((p: any) => p.id === projectId);
     if (found) { ctx.setActiveProject(found); ctx.fetchWorkflows(projectId); }
   }, [projectId, ctx.projects]);

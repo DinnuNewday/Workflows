@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Folder, Plus, Trash2, Settings, ChevronRight } from 'lucide-react';
 import { useAppContext } from '../context/AppContext';
 
@@ -7,7 +8,11 @@ export function ProjectsPage() {
     projectSort, setProjectSort, currentUser, setIsEditingProject,
     setNewProject, setShowProjectModal, handleSelectProject,
     handleToggleActiveProject, handleEditProjectClick, handleDeleteProject,
+    fetchProjects,
   } = useAppContext();
+
+  // Refetch on every mount so navigating back or refreshing always gets fresh data
+  useEffect(() => { fetchProjects(); }, []);
 
   return (
     <>
