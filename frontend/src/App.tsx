@@ -153,7 +153,7 @@ export default function App() {
   const [runSort, setRunSort] = useState('date-desc');
   const [workflowSearch, setWorkflowSearch] = useState('');
   const [workflowSort, setWorkflowSort] = useState('date-desc');
-  const [workflowView, setWorkflowView] = useState<'list' | 'card'>('list');
+  const [workflowView, setWorkflowView] = useState<'list' | 'card'>('card');
   const [workspacePopoverOpen, setWorkspacePopoverOpen] = useState(false);
   const [editorPaletteCollapsed, setEditorPaletteCollapsed] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
