@@ -66,7 +66,7 @@ export function RunsPage() {
 <>
   <div className="top-header">
     <div className="page-title-area" style={{ flexDirection: 'row', alignItems: 'center', gap: '12px' }}>
-      <button className="btn btn-secondary" style={{ padding: '8px' }} onClick={() => navigate(activeWorkflow ? buildRoute.workflows(activeProject.id) : buildRoute.home())}>
+      <button className="btn btn-secondary" style={{ padding: '8px' }} onClick={() => navigate(activeWorkflow ? buildRoute.workflows(activeProject?.id) : buildRoute.home())}>
         <ArrowLeft size={16} />
       </button>
       <div>

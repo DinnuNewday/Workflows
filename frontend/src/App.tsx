@@ -1808,7 +1808,7 @@ export default function App() {
               <Route path={ROUTES.ADMIN}               element={<AdminPage />} />
               <Route path={ROUTES.WORKFLOWS}           element={<WorkflowsPageWrapper />} />
               <Route path={ROUTES.EDITOR}              element={<EditorPageWrapper />} />
-              <Route path={ROUTES.RUNS}                element={<RunsPage />} />
+              <Route path={ROUTES.RUNS}                element={<RunsPageWrapper />} />
               <Route path={ROUTES.WORKFLOW_RUNS}       element={<RunsPageWrapper />} />
               <Route path={ROUTES.INSPECTOR}           element={<InspectorPageWrapper />} />
               <Route path={ROUTES.WORKFLOW_SETTINGS}   element={<WorkflowSettingsPageWrapper />} />
@@ -1914,11 +1914,22 @@ function EditorPageWrapper() {
 function RunsPageWrapper() {
   const { projectId, workflowId } = useParams<{ projectId: string; workflowId?: string }>();
   const ctx = useAppContext();
+  const navigate = useNavigate();
 
   React.useEffect(() => {
-    if (!projectId || ctx.activeProject?.id === projectId) return;
-    const found = ctx.projects.find((p: any) => p.id === projectId);
-    if (found) { ctx.setActiveProject(found); ctx.fetchWorkflows(projectId); }
+    if (ctx.projects.length === 0 && ctx.currentUser) ctx.fetchProjects();
+  }, []);
+
+  React.useEffect(() => {
+    if (!projectId) return;
+    if (ctx.projects.length === 0) return;
+    if (ctx.activeProject?.id !== projectId) {
+      const found = ctx.projects.find((p: any) => p.id === projectId);
+      if (found) { ctx.setActiveProject(found); ctx.fetchWorkflows(projectId); }
+      else navigate(buildRoute.home());
+    } else if (ctx.workflows.length === 0) {
+      ctx.fetchWorkflows(projectId);
+    }
   }, [projectId, ctx.projects]);
 
   React.useEffect(() => {
@@ -1928,6 +1939,15 @@ function RunsPageWrapper() {
       if (found) ctx.setActiveWorkflow(found);
     }
   }, [workflowId, ctx.workflows]);
+
+  if (!ctx.activeProject || ctx.activeProject.id !== projectId) {
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-muted)', gap: '10px', fontSize: '0.85rem' }}>
+        <div style={{ width: '16px', height: '16px', border: '2px solid var(--accent)', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
+        Loading…
+      </div>
+    );
+  }
 
   return <RunsPage />;
 }
