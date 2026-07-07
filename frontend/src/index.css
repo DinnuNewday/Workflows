@@ -237,13 +237,15 @@ button, input, select, textarea {
 
 /* Premium Top Header */
 .top-header {
-  height: 56px;
+  min-height: 56px;
   background: var(--bg-secondary);
   border-bottom: 1px solid var(--border-color);
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 20px;
+  gap: 12px;
+  flex-wrap: wrap;
   z-index: 9;
 }
 
@@ -274,6 +276,7 @@ button, input, select, textarea {
   font-weight: 600;
   font-size: 0.85rem;
   cursor: pointer;
+  white-space: nowrap;
   transition: var(--transition-normal);
   border: 1px solid transparent;
 }

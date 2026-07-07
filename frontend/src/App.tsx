@@ -2506,7 +2506,7 @@ export default function App() {
                 />
                 <select
                   className="form-select"
-                  style={{ height: '32px', padding: '4px 10px', fontSize: '0.8rem', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', color: 'var(--text-main)', borderRadius: '6px' }}
+                  style={{ width: '140px', height: '32px', padding: '4px 8px', fontSize: '0.8rem' }}
                   value={workflowSort}
                   onChange={(e) => setWorkflowSort(e.target.value)}
                 >
@@ -2516,7 +2516,7 @@ export default function App() {
                   <option value="name-desc">Name: Z-A</option>
                 </select>
                 {currentUser?.role === 'admin' && (
-                  <button className="btn btn-primary" onClick={() => setShowWorkflowModal(true)}>
+                  <button className="btn btn-primary" style={{ whiteSpace: 'nowrap', flexShrink: 0 }} onClick={() => setShowWorkflowModal(true)}>
                     <Plus size={18} />
                     <span>New Workflow</span>
                   </button>
