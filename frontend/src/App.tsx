@@ -905,12 +905,12 @@ export default function App() {
     e.stopPropagation();
     try {
       showToast('Starting re-run with current workflow definition...', 'info');
-      const headers = currentUser?.sso_token ? { Authorization: `Bearer ${currentUser.sso_token}` } : undefined;
+      const headers = currentUser?.sso_token ? { 'X-SSO-Token': currentUser.sso_token } : undefined;
       const res = await axios.post('/api/runs/' + run.id + '/rerun', {}, { headers });
       showToast('Re-run started! New Run ID: ' + res.data.newRunId.slice(0, 8) + '...', 'success');
       setTimeout(() => handleViewRunInspector(res.data.newRunId), 900);
     } catch (err: any) {
-      showToast('Failed to re-run: ' + err.message, 'error');
+      showToast('Failed to re-run: ' + (err.response?.data?.error || err.message), 'error');
     }
   };
 

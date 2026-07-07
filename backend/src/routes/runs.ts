@@ -361,10 +361,7 @@ router.post('/:runId/rerun', async (req, res) => {
     const run = await db.get('SELECT * FROM workflow_runs WHERE id = ?', [req.params.runId]);
     if (!run) return res.status(404).json({ error: 'Original run not found' });
 
-    if (run.status !== 'failed') {
-      return res.status(400).json({ error: 'Only runs with a "failed" status can be re-run.' });
-    }
-
+    // Allow re-running any run regardless of status
     // Check if the existing workflow is active, otherwise prevent rerun
     const workflow = await db.get('SELECT * FROM workflows WHERE id = ?', [run.workflow_id]);
     if (!workflow) {
@@ -391,9 +388,9 @@ router.post('/:runId/rerun', async (req, res) => {
       await db.run('UPDATE workflow_runs SET correlation_id = ? WHERE id = ?', [correlationId, run.id]);
     }
 
-    const authHeader = req.headers.authorization;
-    const userSsoToken = authHeader ? authHeader.replace(/^Bearer\s+/i, '') : null;
-    const triggeredBy = (req.headers['x-username'] as string) || 'rerun';
+    // SSO token comes via X-SSO-Token; triggeredBy from verified JWT
+    const userSsoToken = (req.headers['x-sso-token'] as string) || null;
+    const triggeredBy = req.user?.username || 'rerun';
     const newRunId = await triggerWorkflow(run.workflow_id, mergedPayload, {
       workflowVersion: workflow.version,
       runVersion: nextRunVersion,
