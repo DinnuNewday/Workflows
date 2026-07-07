@@ -244,7 +244,12 @@ router.put('/:id/toggle', async (req, res) => {
 router.post('/:id/trigger', async (req, res) => {
   try {
     const payload = req.body || {};
-    const runId = await triggerWorkflow(req.params.id, payload, { allowInactive: true });
+    const authHeader = req.headers.authorization;
+    const userSsoToken = authHeader ? authHeader.replace(/^Bearer\s+/i, '') : null;
+    const runId = await triggerWorkflow(req.params.id, payload, { 
+      allowInactive: true,
+      userSsoToken: userSsoToken || undefined
+    });
     res.json({ message: 'Workflow triggered successfully', runId });
   } catch (error: any) {
     res.status(500).json({ error: error.message });

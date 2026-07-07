@@ -8,6 +8,7 @@ import { initDb, getDb } from './db';
 import projectsRouter from './routes/projects';
 import workflowsRouter from './routes/workflows';
 import runsRouter from './routes/runs';
+import authRouter from './routes/auth';
 import { startQueueWorker, triggerWorkflow } from './queue/queueWorker';
 import { initAllTriggers } from './triggers/triggerManager';
 
@@ -69,6 +70,7 @@ app.use(express.urlencoded({ limit: '50mb', extended: true }));
 app.use('/api/projects', projectsRouter);
 app.use('/api/workflows', workflowsRouter);
 app.use('/api/runs', runsRouter);
+app.use('/api/auth', authRouter);
 
 // TRIGGER workflow by friendly project name and workflow name/alias
 app.post('/api/:project/:workflowname', async (req, res) => {

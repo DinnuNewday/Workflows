@@ -13,6 +13,7 @@ const db_1 = require("./db");
 const projects_1 = __importDefault(require("./routes/projects"));
 const workflows_1 = __importDefault(require("./routes/workflows"));
 const runs_1 = __importDefault(require("./routes/runs"));
+const auth_1 = __importDefault(require("./routes/auth"));
 const queueWorker_1 = require("./queue/queueWorker");
 const triggerManager_1 = require("./triggers/triggerManager");
 // Load .env from the backend folder regardless of where the process is started from
@@ -64,6 +65,7 @@ app.use(express_1.default.urlencoded({ limit: '50mb', extended: true }));
 app.use('/api/projects', projects_1.default);
 app.use('/api/workflows', workflows_1.default);
 app.use('/api/runs', runs_1.default);
+app.use('/api/auth', auth_1.default);
 // TRIGGER workflow by friendly project name and workflow name/alias
 app.post('/api/:project/:workflowname', async (req, res) => {
     try {

@@ -312,6 +312,10 @@ async function executeNode(node, context) {
                         ssoToken = token;
                         logs.push(`Using custom/interpolated SSO token.`);
                     }
+                    else if (context.variables?._userSsoToken) {
+                        ssoToken = context.variables._userSsoToken;
+                        logs.push(`Inheriting Active Directory SSO token from executing user context.`);
+                    }
                 }
                 logs.push(`Connecting to ${dbType} database...`);
                 if (dbType === 'postgres') {

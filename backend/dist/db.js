@@ -317,6 +317,17 @@ async function initDb() {
       status VARCHAR(50) NOT NULL,
       processed_at DATETIME DEFAULT GETDATE()
     );
+
+    CREATE TABLE IF NOT EXISTS users (
+      id VARCHAR(255) PRIMARY KEY,
+      username VARCHAR(255) UNIQUE NOT NULL,
+      password_hash VARCHAR(255) NOT NULL,
+      role VARCHAR(50) DEFAULT 'user',
+      sso_token TEXT,
+      display_name VARCHAR(255),
+      theme VARCHAR(20) DEFAULT 'dark',
+      created_at DATETIME DEFAULT GETDATE()
+    );
   `);
     // Handle identity mapping on SQLite if needed since IDENTITY(1,1) works in MSSQL/Postgres but SQLite uses AUTOINCREMENT.
     // In SQLite, identity columns are handled natively. We execute table migrations as safe try-catch queries.
@@ -344,6 +355,8 @@ async function initDb() {
     await runMigration('ALTER TABLE workflow_runs ADD run_version INT DEFAULT 1;');
     await runMigration('ALTER TABLE workflow_runs ADD correlation_id VARCHAR(255);');
     await runMigration('ALTER TABLE workflow_runs ADD variables TEXT;');
+    await runMigration("ALTER TABLE users ADD display_name VARCHAR(255);");
+    await runMigration("ALTER TABLE users ADD theme VARCHAR(20) DEFAULT 'dark';");
     // Seed default example if empty
     const projectCount = await activeDb.get('SELECT COUNT(*) as count FROM projects');
     const count = projectCount?.count ?? 0;
@@ -512,6 +525,14 @@ async function initDb() {
             wfResultSchema
         ]);
         console.log('Seeded default leads processing project and workflow into database.');
+    }
+    // Seed default users if empty
+    const userCount = await activeDb.get('SELECT COUNT(*) as count FROM users');
+    if ((userCount?.count ?? 0) === 0) {
+        await activeDb.run('INSERT INTO users (id, username, password_hash, role, sso_token) VALUES (?, ?, ?, ?, ?)', ['user-admin', 'admin', 'admin123', 'admin', 'mock-sso-admin-token-999']);
+        await activeDb.run('INSERT INTO users (id, username, password_hash, role, sso_token) VALUES (?, ?, ?, ?, ?)', ['user-service', 'service_acc', 'service123', 'service', 'mock-sso-service-token-777']);
+        await activeDb.run('INSERT INTO users (id, username, password_hash, role, sso_token) VALUES (?, ?, ?, ?, ?)', ['user-dev', 'dev_user', 'dev123', 'user', 'mock-sso-user-token-111']);
+        console.log('Seeded default user accounts.');
     }
     console.log(`Database initialized successfully. Type: ${dbType}`);
     return activeDb;

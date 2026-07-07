@@ -379,10 +379,13 @@ router.post('/:runId/rerun', async (req, res) => {
             correlationId = run.id;
             await db.run('UPDATE workflow_runs SET correlation_id = ? WHERE id = ?', [correlationId, run.id]);
         }
+        const authHeader = req.headers.authorization;
+        const userSsoToken = authHeader ? authHeader.replace(/^Bearer\s+/i, '') : null;
         const newRunId = await (0, queueWorker_1.triggerWorkflow)(run.workflow_id, mergedPayload, {
             workflowVersion: workflow.version,
             runVersion: nextRunVersion,
-            correlationId: correlationId
+            correlationId: correlationId,
+            userSsoToken: userSsoToken || undefined
         });
         res.status(201).json({
             message: 'Re-run started with the current active workflow definition.',

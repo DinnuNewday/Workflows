@@ -1,0 +1,226 @@
+import { Router } from 'express';
+import { getDb } from '../db';
+import { v4 as uuidv4 } from 'uuid';
+
+const router = Router();
+
+// ─── Helper: simple admin guard ─────────────────────────────────────────────
+function requireAdmin(req: any, res: any, next: any) {
+  const role = req.headers['x-user-role'];
+  if (role !== 'admin') {
+    return res.status(403).json({ error: 'Admin access required' });
+  }
+  next();
+}
+
+// ─── POST /api/auth/login ────────────────────────────────────────────────────
+router.post('/login', async (req, res) => {
+  try {
+    const { username, password } = req.body;
+    if (!username || !password) {
+      return res.status(400).json({ error: 'Username and password are required' });
+    }
+
+    const db = getDb();
+    const user = await db.get(
+      'SELECT id, username, password_hash, role, sso_token, display_name, theme, active FROM users WHERE username = ?',
+      [username]
+    );
+
+    if (!user || user.password_hash !== password) {
+      return res.status(401).json({ error: 'Invalid username or password' });
+    }
+
+    if (user.active === 0 || user.active === false) {
+      return res.status(403).json({ error: 'Account is deactivated. Contact your administrator.' });
+    }
+
+    const mockToken = `session_token_${user.id}_${Date.now()}`;
+
+    res.json({
+      token: mockToken,
+      user: {
+        id: user.id,
+        username: user.username,
+        role: user.role,
+        sso_token: user.sso_token,
+        display_name: user.display_name || user.username,
+        theme: user.theme || 'dark',
+        active: user.active !== 0
+      }
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ─── GET /api/auth/profile ───────────────────────────────────────────────────
+router.get('/profile', async (req, res) => {
+  try {
+    const userId = req.query.userId as string;
+    if (!userId) return res.status(400).json({ error: 'userId required' });
+
+    const db = getDb();
+    const user = await db.get(
+      'SELECT id, username, role, sso_token, display_name, theme, active, created_at FROM users WHERE id = ?',
+      [userId]
+    );
+    if (!user) return res.status(404).json({ error: 'User not found' });
+
+    res.json({
+      id: user.id,
+      username: user.username,
+      role: user.role,
+      sso_token: user.sso_token,
+      display_name: user.display_name || user.username,
+      theme: user.theme || 'dark',
+      active: user.active !== 0,
+      created_at: user.created_at
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ─── PUT /api/auth/profile ───────────────────────────────────────────────────
+router.put('/profile', async (req, res) => {
+  try {
+    const { userId, display_name, theme, current_password, new_password } = req.body;
+    if (!userId) return res.status(400).json({ error: 'userId required' });
+
+    const db = getDb();
+    const user = await db.get(
+      'SELECT id, username, password_hash FROM users WHERE id = ?',
+      [userId]
+    );
+    if (!user) return res.status(404).json({ error: 'User not found' });
+
+    // Password change
+    if (new_password) {
+      if (!current_password) {
+        return res.status(400).json({ error: 'Current password is required to set a new one' });
+      }
+      if (user.password_hash !== current_password) {
+        return res.status(401).json({ error: 'Current password is incorrect' });
+      }
+      if (new_password.length < 6) {
+        return res.status(400).json({ error: 'New password must be at least 6 characters' });
+      }
+      await db.run('UPDATE users SET password_hash = ? WHERE id = ?', [new_password, userId]);
+    }
+
+    const newDisplayName = display_name !== undefined ? display_name : user.username;
+    const newTheme = theme ?? 'dark';
+    await db.run(
+      'UPDATE users SET display_name = ?, theme = ? WHERE id = ?',
+      [newDisplayName, newTheme, userId]
+    );
+
+    const updated = await db.get(
+      'SELECT id, username, role, sso_token, display_name, theme, active, created_at FROM users WHERE id = ?',
+      [userId]
+    );
+
+    res.json({
+      id: updated.id,
+      username: updated.username,
+      role: updated.role,
+      sso_token: updated.sso_token,
+      display_name: updated.display_name || updated.username,
+      theme: updated.theme || 'dark',
+      active: updated.active !== 0,
+      created_at: updated.created_at
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ─── ADMIN: GET /api/auth/users — list all users ─────────────────────────────
+router.get('/users', requireAdmin, async (req, res) => {
+  try {
+    const db = getDb();
+    const users = await db.all(
+      'SELECT id, username, role, display_name, theme, active, created_at FROM users ORDER BY created_at ASC',
+      []
+    );
+    res.json(users.map(u => ({
+      ...u,
+      display_name: u.display_name || u.username,
+      active: u.active !== 0
+    })));
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ─── ADMIN: POST /api/auth/users — create new user ───────────────────────────
+router.post('/users', requireAdmin, async (req, res) => {
+  try {
+    const { username, password, role, display_name, sso_token } = req.body;
+    if (!username || !password) {
+      return res.status(400).json({ error: 'Username and password are required' });
+    }
+    if (password.length < 6) {
+      return res.status(400).json({ error: 'Password must be at least 6 characters' });
+    }
+
+    const db = getDb();
+    const existing = await db.get('SELECT id FROM users WHERE username = ?', [username]);
+    if (existing) {
+      return res.status(409).json({ error: 'Username already exists' });
+    }
+
+    const id = `user-${uuidv4().substring(0, 8)}`;
+    await db.run(
+      'INSERT INTO users (id, username, password_hash, role, sso_token, display_name, theme, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [id, username.toLowerCase(), password, role || 'user', sso_token || null, display_name || username, 'dark', 1]
+    );
+
+    res.status(201).json({ id, username: username.toLowerCase(), role: role || 'user', active: true });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ─── ADMIN: PUT /api/auth/users/:id/status — activate / deactivate ───────────
+router.put('/users/:id/status', requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { active } = req.body;
+    if (active === undefined) {
+      return res.status(400).json({ error: 'active (boolean) is required' });
+    }
+
+    const db = getDb();
+    const user = await db.get('SELECT id, username FROM users WHERE id = ?', [id]);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+
+    await db.run('UPDATE users SET active = ? WHERE id = ?', [active ? 1 : 0, id]);
+    res.json({ id, username: user.username, active: !!active });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ─── ADMIN: PUT /api/auth/users/:id/reset-password ───────────────────────────
+router.put('/users/:id/reset-password', requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { new_password } = req.body;
+    if (!new_password || new_password.length < 6) {
+      return res.status(400).json({ error: 'New password must be at least 6 characters' });
+    }
+
+    const db = getDb();
+    const user = await db.get('SELECT id, username FROM users WHERE id = ?', [id]);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+
+    await db.run('UPDATE users SET password_hash = ? WHERE id = ?', [new_password, id]);
+    res.json({ id, username: user.username, message: 'Password reset successfully' });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+export default router;

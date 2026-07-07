@@ -51,6 +51,9 @@ async function triggerWorkflow(workflowId, triggerData, options) {
         catch { }
     }
     variables = { ...variables, ...(triggerData || {}) };
+    if (options?.userSsoToken) {
+        variables._userSsoToken = options.userSsoToken;
+    }
     // Create workflow run entry
     await db.run(`INSERT INTO workflow_runs (id, workflow_id, status, trigger_data, workflow_version, run_version, correlation_id, variables, started_at) 
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`, [

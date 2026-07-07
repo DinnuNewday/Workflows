@@ -13,7 +13,7 @@ import axios from 'axios';
 import { 
   Folder, Plus, Trash2, ArrowLeft, Send, Database, GitBranch, RefreshCw, 
   Key, Settings, Play, History, Activity, AlertCircle, CheckCircle, Copy, Terminal, Save, Undo, Redo, Clock,
-  Sun, Moon, ChevronLeft, ChevronRight, RotateCcw, ShieldAlert, Lock, Unlock, Square
+  Sun, Moon, ChevronLeft, ChevronRight, RotateCcw, ShieldAlert, Lock, Unlock, Square, User, Shield, Eye, EyeOff
 } from 'lucide-react';
 import { CustomNode } from './components/CustomNode';
 import { NodeConfigurator } from './components/NodeConfigurator';
@@ -23,7 +23,7 @@ const nodeTypes = {
   customNode: CustomNode
 };
 
-type Page = 'projects' | 'workflows' | 'editor' | 'runs' | 'inspector' | 'workflow_settings';
+type Page = 'projects' | 'workflows' | 'editor' | 'runs' | 'inspector' | 'workflow_settings' | 'profile';
 
 export default function App() {
   // Navigation State
@@ -149,6 +149,112 @@ export default function App() {
   const [inspectorViewMode, setInspectorViewMode] = useState<'canvas' | 'table'>('canvas');
   const [expandedExecId, setExpandedExecId] = useState<string | null>(null);
 
+  // Authentication States
+  const [currentUser, setCurrentUser] = useState<any>(() => {
+    const saved = localStorage.getItem('orchestrator_user');
+    return saved ? JSON.parse(saved) : null;
+  });
+  const [authToken, setAuthToken] = useState<string | null>(() => {
+    return localStorage.getItem('orchestrator_token') || null;
+  });
+  const [loginUsername, setLoginUsername] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [loginLoading, setLoginLoading] = useState(false);
+
+  useEffect(() => {
+    if (authToken) {
+      axios.defaults.headers.common['Authorization'] = `Bearer ${authToken}`;
+    } else {
+      delete axios.defaults.headers.common['Authorization'];
+    }
+    if (currentUser?.role) {
+      axios.defaults.headers.common['x-user-role'] = currentUser.role;
+    } else {
+      delete axios.defaults.headers.common['x-user-role'];
+    }
+  }, [authToken, currentUser]);
+
+  const loadAdminUsers = async () => {
+    setAdminUsersLoading(true);
+    try {
+      const res = await axios.get('/api/auth/users');
+      setAdminUsers(res.data);
+    } catch (e) {
+      console.warn('Could not load users', e);
+    } finally {
+      setAdminUsersLoading(false);
+    }
+  };
+
+  const handleToggleUserStatus = async (user: any) => {
+    try {
+      await axios.put(`/api/auth/users/${user.id}/status`, { active: !user.active });
+      setAdminUsers(prev => prev.map(u => u.id === user.id ? { ...u, active: !user.active } : u));
+      showToast(`${user.username} has been ${user.active ? 'deactivated' : 'activated'}`, 'success');
+    } catch (err: any) {
+      showToast(err.response?.data?.error || 'Failed to update user status', 'error');
+    }
+  };
+
+  const handleAddUser = async () => {
+    if (!newUserForm.username || !newUserForm.password) {
+      showToast('Username and password are required', 'error'); return;
+    }
+    setNewUserSaving(true);
+    try {
+      const res = await axios.post('/api/auth/users', newUserForm);
+      setAdminUsers(prev => [...prev, { ...res.data, display_name: newUserForm.display_name || newUserForm.username }]);
+      setShowAddUserModal(false);
+      setNewUserForm({ username: '', password: '', role: 'user', display_name: '', sso_token: '' });
+      showToast(`User "${res.data.username}" created successfully`, 'success');
+    } catch (err: any) {
+      showToast(err.response?.data?.error || 'Failed to create user', 'error');
+    } finally {
+      setNewUserSaving(false);
+    }
+  };
+
+  const handleResetPassword = async () => {
+    if (!resetPwdValue || resetPwdValue.length < 6) {
+      showToast('Password must be at least 6 characters', 'error'); return;
+    }
+    setResetPwdSaving(true);
+    try {
+      await axios.put(`/api/auth/users/${resetPwdTarget.id}/reset-password`, { new_password: resetPwdValue });
+      setResetPwdTarget(null);
+      setResetPwdValue('');
+      showToast(`Password reset for "${resetPwdTarget.username}"`, 'success');
+    } catch (err: any) {
+      showToast(err.response?.data?.error || 'Failed to reset password', 'error');
+    } finally {
+      setResetPwdSaving(false);
+    }
+  };
+
+  const handleLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError('');
+    setLoginLoading(true);
+    try {
+      const res = await axios.post('/api/auth/login', {
+        username: loginUsername,
+        password: loginPassword
+      });
+      const { token, user } = res.data;
+      localStorage.setItem('orchestrator_token', token);
+      localStorage.setItem('orchestrator_user', JSON.stringify(user));
+      setCurrentUser(user);
+      setAuthToken(token);
+      showToast(`Welcome back, ${user.username}!`, 'success');
+    } catch (err: any) {
+      console.error(err);
+      setLoginError(err.response?.data?.error || 'Invalid credentials or connection error');
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
   // Undo / Redo History States
   const [pastStates, setPastStates] = useState<{ nodes: any[]; edges: any[] }[]>([]);
   const [futureStates, setFutureStates] = useState<{ nodes: any[]; edges: any[] }[]>([]);
@@ -233,7 +339,92 @@ export default function App() {
 
   // Sidebar collapse & Light theme states
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
-  const [isLightTheme, setIsLightTheme] = useState<boolean>(false);
+  const [isLightTheme, setIsLightTheme] = useState<boolean>(() => {
+    const saved = localStorage.getItem('orchestrator_user');
+    if (saved) {
+      try { return JSON.parse(saved).theme === 'light'; } catch { return false; }
+    }
+    return false;
+  });
+
+  // Profile page states
+  const [profileDisplayName, setProfileDisplayName] = useState('');
+  const [profileCurrentPwd, setProfileCurrentPwd] = useState('');
+  const [profileNewPwd, setProfileNewPwd] = useState('');
+  const [profileConfirmPwd, setProfileConfirmPwd] = useState('');
+  const [profileShowPwd, setProfileShowPwd] = useState(false);
+  const [profileSaving, setProfileSaving] = useState(false);
+
+  // Admin user management states
+  const [adminUsers, setAdminUsers] = useState<any[]>([]);
+  const [adminUsersLoading, setAdminUsersLoading] = useState(false);
+  const [showAddUserModal, setShowAddUserModal] = useState(false);
+  const [newUserForm, setNewUserForm] = useState({ username: '', password: '', role: 'user', display_name: '', sso_token: '' });
+  const [newUserSaving, setNewUserSaving] = useState(false);
+  const [resetPwdTarget, setResetPwdTarget] = useState<any>(null);
+  const [resetPwdValue, setResetPwdValue] = useState('');
+  const [resetPwdSaving, setResetPwdSaving] = useState(false);
+
+  const saveThemeToServer = async (isLight: boolean) => {
+    if (!currentUser) return;
+    const theme = isLight ? 'light' : 'dark';
+    try {
+      await axios.put('/api/auth/profile', {
+        userId: currentUser.id,
+        theme
+      });
+      const updated = { ...currentUser, theme };
+      localStorage.setItem('orchestrator_user', JSON.stringify(updated));
+      setCurrentUser(updated);
+    } catch (e) {
+      console.warn('Could not persist theme preference', e);
+    }
+  };
+
+  const handleThemeToggle = () => {
+    const next = !isLightTheme;
+    setIsLightTheme(next);
+    saveThemeToServer(next);
+  };
+
+  const handleSaveProfile = async () => {
+    if (!currentUser) return;
+    if (profileNewPwd && profileNewPwd !== profileConfirmPwd) {
+      showToast('New passwords do not match', 'error');
+      return;
+    }
+    setProfileSaving(true);
+    try {
+      const body: any = {
+        userId: currentUser.id,
+        display_name: profileDisplayName || currentUser.username
+      };
+      if (profileNewPwd) {
+        body.current_password = profileCurrentPwd;
+        body.new_password = profileNewPwd;
+      }
+      const res = await axios.put('/api/auth/profile', body);
+      const updated = { ...currentUser, display_name: res.data.display_name };
+      localStorage.setItem('orchestrator_user', JSON.stringify(updated));
+      setCurrentUser(updated);
+      setProfileCurrentPwd('');
+      setProfileNewPwd('');
+      setProfileConfirmPwd('');
+      showToast('Profile updated successfully!', 'success');
+    } catch (err: any) {
+      showToast(err.response?.data?.error || 'Failed to save profile', 'error');
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
+  // Sync display name field whenever the profile page is opened; load admin users if admin
+  useEffect(() => {
+    if (page === 'profile' && currentUser) {
+      setProfileDisplayName(currentUser.display_name || currentUser.username || '');
+      if (currentUser.role === 'admin') loadAdminUsers();
+    }
+  }, [page]);
 
   // Bind Keyboard Undo / Redo Shortcuts
   useEffect(() => {
@@ -258,8 +449,10 @@ export default function App() {
 
   // Load Projects on Start
   useEffect(() => {
-    fetchProjects();
-  }, []);
+    if (currentUser) {
+      fetchProjects();
+    }
+  }, [currentUser]);
 
   // Fetch functions
   const fetchProjects = async () => {
@@ -385,66 +578,66 @@ export default function App() {
   // Column Level Sorting Handlers
   const getSortIndicator = (field: 'workflow' | 'date' | 'status' | 'run' | 'trigger' | 'duration', currentSort: string) => {
     if (field === 'date') {
-      if (currentSort === 'date-desc') return ' ▼';
-      if (currentSort === 'date-asc') return ' ▲';
+      if (currentSort === 'date-desc') return ' â–¼';
+      if (currentSort === 'date-asc') return ' â–²';
     }
     if (field === 'workflow') {
-      if (currentSort === 'workflow-desc') return ' ▼';
-      if (currentSort === 'workflow-asc') return ' ▲';
+      if (currentSort === 'workflow-desc') return ' â–¼';
+      if (currentSort === 'workflow-asc') return ' â–²';
     }
     if (field === 'status') {
-      if (currentSort === 'status-desc') return ' ▼';
-      if (currentSort === 'status-asc') return ' ▲';
+      if (currentSort === 'status-desc') return ' â–¼';
+      if (currentSort === 'status-asc') return ' â–²';
     }
     if (field === 'run') {
-      if (currentSort === 'run-desc') return ' ▼';
-      if (currentSort === 'run-asc') return ' ▲';
+      if (currentSort === 'run-desc') return ' â–¼';
+      if (currentSort === 'run-asc') return ' â–²';
     }
     if (field === 'trigger') {
-      if (currentSort === 'trigger-desc') return ' ▼';
-      if (currentSort === 'trigger-asc') return ' ▲';
+      if (currentSort === 'trigger-desc') return ' â–¼';
+      if (currentSort === 'trigger-asc') return ' â–²';
     }
     if (field === 'duration') {
-      if (currentSort === 'duration-desc') return ' ▼';
-      if (currentSort === 'duration-asc') return ' ▲';
+      if (currentSort === 'duration-desc') return ' â–¼';
+      if (currentSort === 'duration-asc') return ' â–²';
     }
-    return ' ↕';
+    return ' â†•';
   };
 
   const getAuditSortIndicator = (field: 'workflow' | 'project' | 'status' | 'deleted' | 'run' | 'steps' | 'started' | 'reason', currentSort: string) => {
     if (field === 'deleted') {
-      if (currentSort === 'deleted-desc') return ' ▼';
-      if (currentSort === 'deleted-asc') return ' ▲';
+      if (currentSort === 'deleted-desc') return ' â–¼';
+      if (currentSort === 'deleted-asc') return ' â–²';
     }
     if (field === 'workflow') {
-      if (currentSort === 'workflow-desc') return ' ▼';
-      if (currentSort === 'workflow-asc') return ' ▲';
+      if (currentSort === 'workflow-desc') return ' â–¼';
+      if (currentSort === 'workflow-asc') return ' â–²';
     }
     if (field === 'project') {
-      if (currentSort === 'project-desc') return ' ▼';
-      if (currentSort === 'project-asc') return ' ▲';
+      if (currentSort === 'project-desc') return ' â–¼';
+      if (currentSort === 'project-asc') return ' â–²';
     }
     if (field === 'status') {
-      if (currentSort === 'status-desc') return ' ▼';
-      if (currentSort === 'status-asc') return ' ▲';
+      if (currentSort === 'status-desc') return ' â–¼';
+      if (currentSort === 'status-asc') return ' â–²';
     }
     if (field === 'run') {
-      if (currentSort === 'run-desc') return ' ▼';
-      if (currentSort === 'run-asc') return ' ▲';
+      if (currentSort === 'run-desc') return ' â–¼';
+      if (currentSort === 'run-asc') return ' â–²';
     }
     if (field === 'steps') {
-      if (currentSort === 'steps-desc') return ' ▼';
-      if (currentSort === 'steps-asc') return ' ▲';
+      if (currentSort === 'steps-desc') return ' â–¼';
+      if (currentSort === 'steps-asc') return ' â–²';
     }
     if (field === 'started') {
-      if (currentSort === 'started-desc') return ' ▼';
-      if (currentSort === 'started-asc') return ' ▲';
+      if (currentSort === 'started-desc') return ' â–¼';
+      if (currentSort === 'started-asc') return ' â–²';
     }
     if (field === 'reason') {
-      if (currentSort === 'reason-desc') return ' ▼';
-      if (currentSort === 'reason-asc') return ' ▲';
+      if (currentSort === 'reason-desc') return ' â–¼';
+      if (currentSort === 'reason-asc') return ' â–²';
     }
-    return ' ↕';
+    return ' â†•';
   };
 
   const handleToggleRunSort = (field: string) => {
@@ -499,26 +692,26 @@ export default function App() {
 
   const getProjectSortIndicator = (field: 'name' | 'desc' | 'created' | 'updated' | 'status', currentSort: string) => {
     if (field === 'name') {
-      if (currentSort === 'name-desc') return ' ▼';
-      if (currentSort === 'name-asc') return ' ▲';
+      if (currentSort === 'name-desc') return ' â–¼';
+      if (currentSort === 'name-asc') return ' â–²';
     }
     if (field === 'desc') {
-      if (currentSort === 'desc-desc') return ' ▼';
-      if (currentSort === 'desc-asc') return ' ▲';
+      if (currentSort === 'desc-desc') return ' â–¼';
+      if (currentSort === 'desc-asc') return ' â–²';
     }
     if (field === 'created') {
-      if (currentSort === 'created-desc') return ' ▼';
-      if (currentSort === 'created-asc') return ' ▲';
+      if (currentSort === 'created-desc') return ' â–¼';
+      if (currentSort === 'created-asc') return ' â–²';
     }
     if (field === 'updated') {
-      if (currentSort === 'updated-desc') return ' ▼';
-      if (currentSort === 'updated-asc') return ' ▲';
+      if (currentSort === 'updated-desc') return ' â–¼';
+      if (currentSort === 'updated-asc') return ' â–²';
     }
     if (field === 'status') {
-      if (currentSort === 'status-desc') return ' ▼';
-      if (currentSort === 'status-asc') return ' ▲';
+      if (currentSort === 'status-desc') return ' â–¼';
+      if (currentSort === 'status-asc') return ' â–²';
     }
-    return ' ↕';
+    return ' â†•';
   };
 
   const handleToggleProjectSort = (field: string) => {
@@ -569,7 +762,7 @@ export default function App() {
       const locked = !!freshWorkflow.trigger_config?.isLocked;
       setIsLocked(locked);
 
-      // Always fitView with constrained zoom — never restore saved viewport
+      // Always fitView with constrained zoom â€” never restore saved viewport
       setTimeout(() => {
         if (reactFlowInstance) {
           reactFlowInstance.fitView({ maxZoom: 1.2 });
@@ -654,7 +847,8 @@ export default function App() {
     e.stopPropagation();
     try {
       showToast('Starting re-run with current workflow definition...', 'info');
-      const res = await axios.post('/api/runs/' + run.id + '/rerun');
+      const headers = currentUser?.sso_token ? { Authorization: `Bearer ${currentUser.sso_token}` } : undefined;
+      const res = await axios.post('/api/runs/' + run.id + '/rerun', {}, { headers });
       showToast('Re-run started! New Run ID: ' + res.data.newRunId.slice(0, 8) + '...', 'success');
       setTimeout(() => handleViewRunInspector(res.data.newRunId), 900);
     } catch (err: any) {
@@ -862,7 +1056,7 @@ export default function App() {
 
   const onInitReactFlow = (instance: any) => {
     setReactFlowInstance(instance);
-    // Always fitView at a consistent zoom — never restore saved viewport
+    // Always fitView at a consistent zoom â€” never restore saved viewport
     setTimeout(() => instance.fitView({ maxZoom: 1.2 }), 100);
   };
 
@@ -1107,7 +1301,8 @@ export default function App() {
   const executeRunFlow = async () => {
     if (!activeWorkflow) return;
     try {
-      const res = await axios.post(`/api/workflows/${activeWorkflow.id}/trigger`, {});
+      const headers = currentUser?.sso_token ? { Authorization: `Bearer ${currentUser.sso_token}` } : undefined;
+      const res = await axios.post(`/api/workflows/${activeWorkflow.id}/trigger`, {}, { headers });
       showToast('Manual execution triggered successfully!', 'success');
       handleViewRunInspector(res.data.runId);
     } catch (err: any) {
@@ -1234,6 +1429,126 @@ export default function App() {
       }
       return 0;
     });
+
+  if (!currentUser) {
+    return (
+      <div className={`app-container ${isLightTheme ? 'light-theme' : ''}`} style={{ 
+        display: 'flex', 
+        justifyContent: 'center', 
+        alignItems: 'center', 
+        background: 'var(--bg-main)',
+        minHeight: '100vh',
+        width: '100vw'
+      }}>
+        <div className="glass" style={{ 
+          width: '400px', 
+          padding: '40px', 
+          borderRadius: '24px', 
+          border: '1px solid var(--border-color)',
+          boxShadow: '0 20px 40px rgba(0,0,0,0.3)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '24px'
+        }}>
+          <div style={{ textAlign: 'center' }}>
+            <div style={{
+              width: '48px',
+              height: '48px',
+              borderRadius: '12px',
+              background: 'var(--accent-glow)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              margin: '0 auto 16px auto',
+              border: '1px solid var(--accent-light)'
+            }}>
+              <Activity size={24} color="var(--accent-light)" />
+            </div>
+            <h2 style={{ fontSize: '1.6rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '8px' }}>
+              FlowOrchestra SSO
+            </h2>
+            <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+              Sign in to manage database workflows & environments
+            </p>
+          </div>
+
+          <form onSubmit={handleLoginSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: 600 }}>
+                Username / Service Account
+              </label>
+              <input 
+                type="text" 
+                className="form-input" 
+                placeholder="e.g. admin, dev_user, service_acc"
+                value={loginUsername}
+                onChange={(e) => setLoginUsername(e.target.value)}
+                style={{ width: '100%', height: '40px' }}
+                required
+              />
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: 600 }}>
+                Password
+              </label>
+              <input 
+                type="password" 
+                className="form-input" 
+                placeholder="â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢"
+                value={loginPassword}
+                onChange={(e) => setLoginPassword(e.target.value)}
+                style={{ width: '100%', height: '40px' }}
+                required
+              />
+            </div>
+
+            {loginError && (
+              <div style={{ 
+                background: 'rgba(239,68,68,0.1)', 
+                border: '1px solid rgba(239,68,68,0.3)', 
+                color: 'var(--danger)', 
+                padding: '10px 14px', 
+                borderRadius: '8px', 
+                fontSize: '0.8rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px'
+              }}>
+                <AlertCircle size={16} />
+                <span>{loginError}</span>
+              </div>
+            )}
+
+            <button 
+              type="submit" 
+              className="btn btn-primary" 
+              style={{ width: '100%', height: '42px', justifyContent: 'center', fontWeight: 600, fontSize: '0.9rem', marginTop: '8px' }}
+              disabled={loginLoading}
+            >
+              {loginLoading ? 'Authenticating...' : 'Sign In'}
+            </button>
+          </form>
+
+          <div style={{ 
+            fontSize: '0.72rem', 
+            color: 'var(--text-dark)', 
+            textAlign: 'center', 
+            borderTop: '1px solid var(--border-color)', 
+            paddingTop: '16px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '4px'
+          }}>
+            <div><strong>Identity Providers (Local / Active Directory):</strong></div>
+            <div>â€¢ admin / admin123 (Full privileges)</div>
+            <div>â€¢ service_acc / service123 (Service privileges)</div>
+            <div>â€¢ dev_user / dev123 (User DB privileges)</div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={`app-container ${isLightTheme ? 'light-theme' : ''}`}>
@@ -1398,6 +1713,74 @@ export default function App() {
           </ul>
         </div>
 
+        {/* User Session Profile */}
+        {currentUser && (
+          <div style={{ 
+            display: 'flex', 
+            flexDirection: sidebarCollapsed ? 'column' : 'row', 
+            alignItems: 'center', 
+            gap: '8px', 
+            padding: '10px 4px', 
+            borderTop: '1px solid var(--border-color)', 
+            marginTop: 'auto',
+            justifyContent: sidebarCollapsed ? 'center' : 'flex-start'
+          }}>
+            <div style={{
+              width: '28px',
+              height: '28px',
+              borderRadius: '50%',
+              background: 'var(--accent-glow)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: '0.85rem',
+              fontWeight: 'bold',
+              color: 'var(--accent-light)',
+              border: '1px solid var(--accent-light)',
+              flexShrink: 0
+            }} title={`Role: ${currentUser.role}`}>
+              {currentUser.username.substring(0, 2).toUpperCase()}
+            </div>
+            {!sidebarCollapsed && (
+              <div 
+                style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', cursor: 'pointer' }}
+                onClick={() => { setProfileDisplayName(currentUser.display_name || currentUser.username); setPage('profile'); }}
+                title="View Profile"
+              >
+                <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {currentUser.display_name || currentUser.username}
+                </span>
+                <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)', textTransform: 'capitalize' }}>
+                  {currentUser.role} Account
+                </span>
+              </div>
+            )}
+            <button 
+              className="btn" 
+              style={{ 
+                padding: '4px', 
+                background: 'none', 
+                border: 'none', 
+                color: 'var(--danger)', 
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}
+              onClick={() => {
+                localStorage.removeItem('orchestrator_user');
+                localStorage.removeItem('orchestrator_token');
+                setCurrentUser(null);
+                setAuthToken(null);
+                showToast('Signed out successfully.', 'info');
+              }}
+              title="Sign Out"
+            >
+              <Lock size={14} />
+            </button>
+          </div>
+        )}
+
         {/* Sidebar Bottom Controls */}
         <div style={{ 
           display: 'flex', 
@@ -1408,27 +1791,6 @@ export default function App() {
           alignItems: 'center',
           justifyContent: 'space-between'
         }}>
-          {/* Theme Switcher Button */}
-          <button 
-            className="btn btn-secondary" 
-            style={{ 
-              flex: 1, 
-              justifyContent: 'center', 
-              padding: '6px 0', 
-              fontSize: '0.8rem',
-              width: '100%',
-              display: 'flex',
-              gap: '6px',
-              border: 'none',
-              background: 'none'
-            }}
-            onClick={() => setIsLightTheme(!isLightTheme)}
-            title={isLightTheme ? "Switch to Dark Mode" : "Switch to Light Mode"}
-          >
-            {isLightTheme ? <Moon size={16} /> : <Sun size={16} />}
-            {!sidebarCollapsed && <span>Theme</span>}
-          </button>
-
           {/* Minimize / Expand Toggle */}
           <button 
             className="btn btn-secondary" 
@@ -1449,6 +1811,253 @@ export default function App() {
       {/* Main Page Area */}
       <div className="main-content">
         
+        {/* User Profile Page */}
+        {page === 'profile' && currentUser && (
+          <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100%', background: 'var(--bg-main)' }}>
+
+            {/* Hero Banner */}
+            <div style={{
+              position: 'relative',
+              background: 'linear-gradient(135deg, rgba(99,102,241,0.25) 0%, rgba(168,85,247,0.18) 50%, rgba(236,72,153,0.12) 100%)',
+              borderBottom: '1px solid var(--border-color)',
+              padding: '36px 40px 28px',
+              overflow: 'hidden'
+            }}>
+              {/* decorative blobs */}
+              <div style={{ position: 'absolute', top: '-40px', right: '-40px', width: '200px', height: '200px', borderRadius: '50%', background: 'rgba(99,102,241,0.12)', pointerEvents: 'none' }} />
+              <div style={{ position: 'absolute', bottom: '-30px', left: '30%', width: '140px', height: '140px', borderRadius: '50%', background: 'rgba(168,85,247,0.1)', pointerEvents: 'none' }} />
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '24px', position: 'relative', zIndex: 1 }}>
+                {/* Avatar */}
+                <div style={{
+                  width: '80px', height: '80px', borderRadius: '50%', flexShrink: 0,
+                  background: 'linear-gradient(135deg, #6366f1 0%, #a855f7 60%, #ec4899 100%)',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  fontSize: '1.8rem', fontWeight: 800, color: '#fff',
+                  boxShadow: '0 8px 32px rgba(99,102,241,0.45), 0 2px 8px rgba(0,0,0,0.3)',
+                  border: '3px solid rgba(255,255,255,0.15)'
+                }}>
+                  {(currentUser.display_name || currentUser.username).substring(0, 2).toUpperCase()}
+                </div>
+                {/* Identity text */}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '3px', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    {currentUser.display_name || currentUser.username}
+                    <span style={{
+                      fontSize: '0.65rem', fontWeight: 700, padding: '3px 9px', borderRadius: '20px', letterSpacing: '0.05em',
+                      background: currentUser.role === 'admin' ? 'rgba(251,191,36,0.18)' : currentUser.role === 'service' ? 'rgba(56,189,248,0.18)' : 'rgba(52,211,153,0.18)',
+                      color: currentUser.role === 'admin' ? '#fbbf24' : currentUser.role === 'service' ? '#38bdf8' : '#34d399',
+                      border: `1px solid ${currentUser.role === 'admin' ? 'rgba(251,191,36,0.35)' : currentUser.role === 'service' ? 'rgba(56,189,248,0.35)' : 'rgba(52,211,153,0.35)'}`,
+                      textTransform: 'uppercase'
+                    }}>
+                      {currentUser.role}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '0.83rem', color: 'var(--text-muted)', marginBottom: '14px' }}>@{currentUser.username}</div>
+                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                    {[
+                      { icon: <Shield size={12} />, label: 'SSO Authenticated', color: '#6366f1' },
+                      { icon: <Activity size={12} />, label: 'Workflow Engine Access', color: '#a855f7' },
+                    ].map(badge => (
+                      <span key={badge.label} style={{
+                        display: 'inline-flex', alignItems: 'center', gap: '5px',
+                        background: `${badge.color}20`, color: badge.color,
+                        fontSize: '0.72rem', fontWeight: 600, padding: '4px 11px',
+                        borderRadius: '20px', border: `1px solid ${badge.color}35`
+                      }}>
+                        {badge.icon} {badge.label}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                {/* Back button */}
+                <button className="btn btn-secondary" onClick={() => setPage('projects')} style={{ alignSelf: 'flex-start', display: 'flex', alignItems: 'center', gap: '7px', fontSize: '0.82rem' }}>
+                  <ArrowLeft size={15} /> Back
+                </button>
+              </div>
+            </div>
+
+            {/* Body content */}
+            <div style={{ padding: '32px 40px', display: 'flex', flexDirection: 'column', gap: '20px', maxWidth: '900px', width: '100%', margin: '0 auto', boxSizing: 'border-box' }}>
+
+              {/* â”€â”€ Profile Details Card â”€â”€ */}
+              <div className="card" style={{ padding: '0', overflow: 'hidden' }}>
+                {/* Card header */}
+                <div style={{ padding: '16px 24px', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(99,102,241,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <User size={15} color="#6366f1" />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-main)' }}>Profile Details</div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Update your display name and view account info</div>
+                  </div>
+                </div>
+                {/* Card body */}
+                <div style={{ padding: '24px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '18px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '7px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Username</label>
+                    <input className="form-input" value={currentUser.username} disabled style={{ opacity: 0.5, cursor: 'not-allowed', fontSize: '0.88rem' }} />
+                    <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '4px' }}>Cannot be changed</div>
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '7px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Display Name</label>
+                    <input
+                      className="form-input"
+                      placeholder={currentUser.username}
+                      value={profileDisplayName}
+                      onChange={e => setProfileDisplayName(e.target.value)}
+                      style={{ fontSize: '0.88rem' }}
+                    />
+                    <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '4px' }}>Shown in the sidebar and profile header</div>
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '7px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Account Role</label>
+                    <input className="form-input" value={currentUser.role} disabled style={{ opacity: 0.5, cursor: 'not-allowed', textTransform: 'capitalize', fontSize: '0.88rem' }} />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '7px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>SSO / DB Token</label>
+                    <div style={{ position: 'relative' }}>
+                      <input
+                        className="form-input"
+                        type={profileShowPwd ? 'text' : 'password'}
+                        value={currentUser.sso_token || 'â€”'}
+                        readOnly
+                        style={{ opacity: 0.7, cursor: 'default', paddingRight: '44px', fontFamily: profileShowPwd ? 'monospace' : undefined, fontSize: '0.85rem' }}
+                      />
+                      <button onClick={() => setProfileShowPwd(!profileShowPwd)} title={profileShowPwd ? 'Hide token' : 'Reveal token'}
+                        style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', padding: '4px' }}>
+                        {profileShowPwd ? <EyeOff size={15} /> : <Eye size={15} />}
+                      </button>
+                    </div>
+                    <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '4px' }}>Used for integrated database authentication</div>
+                  </div>
+                </div>
+              </div>
+
+              {/* â”€â”€ Theme Preference Card â”€â”€ */}
+              <div className="card" style={{ padding: '0', overflow: 'hidden' }}>
+                <div style={{ padding: '16px 24px', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(168,85,247,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    {isLightTheme ? <Sun size={15} color="#a855f7" /> : <Moon size={15} color="#a855f7" />}
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-main)' }}>Theme Preference</div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Persisted to your account â€” synced across sessions</div>
+                  </div>
+                  <div style={{ marginLeft: 'auto', fontSize: '0.75rem', color: 'var(--accent-main)', fontWeight: 600 }}>
+                    Currently: {isLightTheme ? 'Light' : 'Dark'} Mode
+                  </div>
+                </div>
+                <div style={{ padding: '24px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+                  {([
+                    { key: 'dark' as const, label: 'Dark Mode', sub: 'Easy on the eyes â€” ideal for long sessions', previewBg: 'linear-gradient(160deg,#0d1117 0%,#161b22 50%,#1c2128 100%)', previewDot: '#6366f1', icon: <Moon size={20} color="#a78bfa" /> },
+                    { key: 'light' as const, label: 'Light Mode', sub: 'Clean and minimal â€” great for bright environments', previewBg: 'linear-gradient(160deg,#f8fafc 0%,#e8edf5 50%,#dde3ee 100%)', previewDot: '#6366f1', icon: <Sun size={20} color="#f59e0b" /> },
+                  ]).map(opt => {
+                    const active = (isLightTheme ? 'light' : 'dark') === opt.key;
+                    return (
+                      <button key={opt.key} onClick={() => { const isLight = opt.key === 'light'; setIsLightTheme(isLight); saveThemeToServer(isLight); }}
+                        style={{
+                          all: 'unset', cursor: 'pointer', borderRadius: '14px', overflow: 'hidden',
+                          border: `2px solid ${active ? '#6366f1' : 'var(--border-color)'}`,
+                          background: active ? 'rgba(99,102,241,0.09)' : 'var(--card-bg)',
+                          transition: 'all 0.2s ease',
+                          display: 'flex', flexDirection: 'column',
+                          boxShadow: active ? '0 0 0 3px rgba(99,102,241,0.18)' : 'none'
+                        }}>
+                        {/* Preview strip */}
+                        <div style={{ height: '72px', background: opt.previewBg, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+                          <div style={{ width: '24px', height: '24px', borderRadius: '6px', background: 'rgba(99,102,241,0.4)' }} />
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                            <div style={{ width: '60px', height: '7px', borderRadius: '4px', background: opt.key === 'dark' ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.15)' }} />
+                            <div style={{ width: '40px', height: '7px', borderRadius: '4px', background: opt.key === 'dark' ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.08)' }} />
+                          </div>
+                          {opt.icon}
+                        </div>
+                        {/* Label */}
+                        <div style={{ padding: '14px 18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                          <div>
+                            <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-main)' }}>{opt.label}</div>
+                            <div style={{ fontSize: '0.71rem', color: 'var(--text-muted)', marginTop: '2px' }}>{opt.sub}</div>
+                          </div>
+                          <div style={{
+                            width: '18px', height: '18px', borderRadius: '50%', flexShrink: 0,
+                            border: `2px solid ${active ? '#6366f1' : 'var(--border-color)'}`,
+                            background: active ? '#6366f1' : 'transparent',
+                            display: 'flex', alignItems: 'center', justifyContent: 'center'
+                          }}>
+                            {active && <div style={{ width: '7px', height: '7px', borderRadius: '50%', background: '#fff' }} />}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* â”€â”€ Change Password Card â”€â”€ */}
+              <div className="card" style={{ padding: '0', overflow: 'hidden' }}>
+                <div style={{ padding: '16px 24px', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(239,68,68,0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <Lock size={15} color="#ef4444" />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-main)' }}>Change Password</div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Leave blank to keep your current password</div>
+                  </div>
+                </div>
+                <div style={{ padding: '24px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '16px' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '7px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Current Password</label>
+                      <input className="form-input" type="password" placeholder="Enter current password"
+                        value={profileCurrentPwd} onChange={e => setProfileCurrentPwd(e.target.value)}
+                        autoComplete="current-password" style={{ fontSize: '0.88rem' }} />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '7px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>New Password</label>
+                      <input className="form-input" type="password" placeholder="Min. 6 characters"
+                        value={profileNewPwd} onChange={e => setProfileNewPwd(e.target.value)}
+                        autoComplete="new-password" style={{ fontSize: '0.88rem' }} />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '7px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Confirm Password</label>
+                      <input className="form-input" type="password" placeholder="Re-enter new password"
+                        value={profileConfirmPwd} onChange={e => setProfileConfirmPwd(e.target.value)}
+                        autoComplete="new-password"
+                        style={{ fontSize: '0.88rem', borderColor: profileNewPwd && profileConfirmPwd && profileNewPwd !== profileConfirmPwd ? '#ef4444' : undefined }} />
+                    </div>
+                  </div>
+                  {profileNewPwd && profileConfirmPwd && profileNewPwd !== profileConfirmPwd && (
+                    <div style={{ marginTop: '12px', display: 'flex', alignItems: 'center', gap: '7px', color: '#ef4444', fontSize: '0.79rem', background: 'rgba(239,68,68,0.08)', padding: '8px 12px', borderRadius: '8px', border: '1px solid rgba(239,68,68,0.2)' }}>
+                      <AlertCircle size={14} /> Passwords do not match â€” please check and re-enter
+                    </div>
+                  )}
+                  {profileNewPwd && profileConfirmPwd && profileNewPwd === profileConfirmPwd && profileNewPwd.length >= 6 && (
+                    <div style={{ marginTop: '12px', display: 'flex', alignItems: 'center', gap: '7px', color: '#34d399', fontSize: '0.79rem', background: 'rgba(52,211,153,0.08)', padding: '8px 12px', borderRadius: '8px', border: '1px solid rgba(52,211,153,0.2)' }}>
+                      <CheckCircle size={14} /> Passwords match
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* â”€â”€ Action Bar â”€â”€ */}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '12px', padding: '4px 0 24px' }}>
+                <button className="btn btn-secondary" onClick={() => setPage('projects')} style={{ fontSize: '0.85rem' }}>
+                  Discard Changes
+                </button>
+                <button className="btn btn-primary" onClick={handleSaveProfile} disabled={profileSaving}
+                  style={{ minWidth: '150px', fontSize: '0.85rem', background: 'linear-gradient(135deg, #6366f1, #a855f7)', border: 'none', boxShadow: '0 4px 14px rgba(99,102,241,0.4)' }}>
+                  {profileSaving
+                    ? <><RefreshCw size={14} style={{ animation: 'spin 1s linear infinite' }} /> Saving...</>
+                    : <><Save size={14} /> Save Changes</>
+                  }
+                </button>
+              </div>
+
+            </div>
+          </div>
+        )}
+
         {/* Projects Dashboard Page */}
         {page === 'projects' && (
           <>
@@ -1540,7 +2149,7 @@ export default function App() {
                       <td style={{ fontWeight: 600, color: 'var(--text-main)' }}>{project.name}</td>
                       <td style={{ color: 'var(--text-muted)' }}>{project.description || 'No description'}</td>
                       <td>{new Date(project.created_at).toLocaleString()}</td>
-                      <td>{project.updated_at ? new Date(project.updated_at).toLocaleString() : '—'}</td>
+                      <td>{project.updated_at ? new Date(project.updated_at).toLocaleString() : 'â€”'}</td>
                       <td>
                         <button
                           className={`badge ${project.active === 1 ? 'badge-completed' : 'badge-failed'}`}
@@ -1682,8 +2291,8 @@ export default function App() {
                                 {w.description || 'No description provided.'}
                               </p>
                               <div style={{ display: 'flex', gap: '16px', fontSize: '0.7rem', color: 'var(--text-dark)', marginTop: '4px' }}>
-                                <div>Created: {w.created_at ? new Date(w.created_at).toLocaleString() : '—'}</div>
-                                <div>Updated: {w.updated_at ? new Date(w.updated_at).toLocaleString() : '—'}</div>
+                                <div>Created: {w.created_at ? new Date(w.created_at).toLocaleString() : 'â€”'}</div>
+                                <div>Updated: {w.updated_at ? new Date(w.updated_at).toLocaleString() : 'â€”'}</div>
                               </div>
                             </div>
 
@@ -1852,7 +2461,7 @@ export default function App() {
               </button>
             </div>
 
-            {/* Core Designer Canvas — always flex:1, no jumping */}
+            {/* Core Designer Canvas â€” always flex:1, no jumping */}
             <div style={{ flex: 1, height: '100%', position: 'relative', minWidth: 0 }}>
               
               {/* Canvas header controls */}
@@ -1957,7 +2566,7 @@ export default function App() {
               </ReactFlow>
             </div>
 
-            {/* Config Drawer — only shows on node click */}
+            {/* Config Drawer â€” only shows on node click */}
             {selectedNode && (
               <div style={{
                 width: '28%',
@@ -1992,7 +2601,7 @@ export default function App() {
                 <div>
                   <h1 className="page-title">
                     {showAuditLog ? (
-                      'Audit Log — Deleted Runs'
+                      'Audit Log â€” Deleted Runs'
                     ) : activeWorkflow ? (
                       <span 
                         style={{ cursor: 'pointer', transition: 'color var(--transition-fast)' }}
@@ -2185,7 +2794,7 @@ export default function App() {
                                       title={String(run.trigger_data._rerunOf)} 
                                       style={{ fontSize: '0.65rem', color: 'var(--warning)', marginTop: '2px' }}
                                     >
-                                      ↩ Re-run of {String(run.trigger_data._rerunOf).slice(0, 8)}
+                                      â†© Re-run of {String(run.trigger_data._rerunOf).slice(0, 8)}
                                     </div>
                                   )}
                                 </td>
@@ -2243,7 +2852,7 @@ export default function App() {
                     {runsTotal > 0 && (
                       <div className="pagination-container">
                         <div className="pagination-info">
-                          Showing {Math.min((runsPage - 1) * runsLimit + 1, runsTotal)}–{Math.min(runsPage * runsLimit, runsTotal)} of {runsTotal} runs
+                          Showing {Math.min((runsPage - 1) * runsLimit + 1, runsTotal)}â€“{Math.min(runsPage * runsLimit, runsTotal)} of {runsTotal} runs
                         </div>
                         <div className="pagination-controls">
                           <button 
@@ -2460,8 +3069,8 @@ export default function App() {
                             <td style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>{a.project_name}</td>
                             <td><span className={`badge badge-${a.original_status}`}>{a.original_status}</span></td>
                             <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.82rem', textAlign: 'center' }}>{a.step_count}</td>
-                            <td style={{ fontSize: '0.78rem' }}>{a.original_started_at ? new Date(a.original_started_at).toLocaleString() : '–'}</td>
-                            <td style={{ fontSize: '0.78rem', color: 'var(--warning)' }}>{a.deleted_at ? new Date(a.deleted_at).toLocaleString() : '–'}</td>
+                            <td style={{ fontSize: '0.78rem' }}>{a.original_started_at ? new Date(a.original_started_at).toLocaleString() : 'â€“'}</td>
+                            <td style={{ fontSize: '0.78rem', color: 'var(--warning)' }}>{a.deleted_at ? new Date(a.deleted_at).toLocaleString() : 'â€“'}</td>
                             <td style={{ fontSize: '0.75rem', color: 'var(--text-muted)', maxWidth: '160px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.deleted_reason}</td>
                           </tr>
                         ))}
@@ -2481,7 +3090,7 @@ export default function App() {
                   {auditTotal > 0 && (
                     <div className="pagination-container">
                       <div className="pagination-info">
-                        Showing {Math.min((auditPage - 1) * auditLimit + 1, auditTotal)}–{Math.min(auditPage * auditLimit, auditTotal)} of {auditTotal} archived records
+                        Showing {Math.min((auditPage - 1) * auditLimit + 1, auditTotal)}â€“{Math.min(auditPage * auditLimit, auditTotal)} of {auditTotal} archived records
                       </div>
                       <div className="pagination-controls">
                         <button 
@@ -2612,7 +3221,8 @@ export default function App() {
                     onClick={async () => {
                       try {
                         showToast('Starting re-run...', 'info');
-                        const res = await axios.post(`/api/runs/${inspectorRun.id}/rerun`);
+                        const headers = currentUser?.sso_token ? { Authorization: `Bearer ${currentUser.sso_token}` } : undefined;
+                        const res = await axios.post(`/api/runs/${inspectorRun.id}/rerun`, {}, { headers });
                         showToast(`Re-run started: ${res.data.newRunId.slice(0, 8)}...`, 'success');
                         setTimeout(() => handleViewRunInspector(res.data.newRunId), 900);
                       } catch (err: any) {
@@ -2692,7 +3302,7 @@ export default function App() {
                             const ms = new Date(last).getTime() - new Date(first).getTime();
                             return ms > 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
                           }
-                          return '–';
+                          return 'â€“';
                         })()}
                       </span>
                     </div>
@@ -2732,10 +3342,10 @@ export default function App() {
                       const started = exec.started_at ? new Date(exec.started_at) : null;
                       const completed = exec.completed_at ? new Date(exec.completed_at) : null;
                       const durationMs = started && completed ? completed.getTime() - started.getTime() : null;
-                      const durationStr = durationMs !== null ? (durationMs > 1000 ? `${(durationMs / 1000).toFixed(2)}s` : `${durationMs}ms`) : '–';
+                      const durationStr = durationMs !== null ? (durationMs > 1000 ? `${(durationMs / 1000).toFixed(2)}s` : `${durationMs}ms`) : 'â€“';
                       const isExpanded = expandedExecId === exec.id || expandedExecId === 'all';
 
-                      // Safe string coercions — prevent React error #31 (objects rendered as children)
+                      // Safe string coercions â€” prevent React error #31 (objects rendered as children)
                       const safeStr = (val: any): string => {
                         if (val === null || val === undefined) return '';
                         if (typeof val === 'string') return val;
@@ -2754,14 +3364,14 @@ export default function App() {
                       const nodeName = safeStr(exec.node_name);
                       const nodeId = safeStr(exec.node_id);
                       const nodeType = safeStr(exec.node_type);
-                      const inputDisplay = exec.input_data ? safeJson(exec.input_data) : '— No input data logged —';
-                      const outputDisplay = exec.output_data ? safeJson(exec.output_data) : '— No output data logged —';
+                      const inputDisplay = exec.input_data ? safeJson(exec.input_data) : 'â€” No input data logged â€”';
+                      const outputDisplay = exec.output_data ? safeJson(exec.output_data) : 'â€” No output data logged â€”';
                       const errorDisplay = exec.error_message ? safeStr(exec.error_message) : null;
                       const logsDisplay = exec.logs ? safeStr(exec.logs) : null;
 
                       const statusColor = exec.status === 'completed' ? 'var(--success)' : exec.status === 'failed' ? 'var(--danger)' : 'var(--warning)';
                       const statusBg = exec.status === 'completed' ? 'rgba(16,185,129,0.12)' : exec.status === 'failed' ? 'rgba(239,68,68,0.12)' : 'rgba(245,158,11,0.12)';
-                      const statusIcon = exec.status === 'completed' ? '✓' : exec.status === 'failed' ? '✕' : '⏳';
+                      const statusIcon = exec.status === 'completed' ? 'âœ“' : exec.status === 'failed' ? 'âœ•' : 'â³';
 
                       const typeColors: Record<string, string> = {
                         api: '#818cf8', auth: '#facc15', condition: '#f59e0b', loop: '#f472b6',
@@ -2864,7 +3474,7 @@ export default function App() {
                                 transform: isExpanded ? 'rotate(90deg)' : 'none',
                                 flexShrink: 0
                               }}>
-                                ›
+                                â€º
                               </div>
                             </div>
 
@@ -2876,7 +3486,7 @@ export default function App() {
                                   <div>
                                     <span style={{ fontSize: '0.65rem', color: 'var(--text-dark)', textTransform: 'uppercase' }}>Started At</span>
                                     <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-                                      {started ? started.toLocaleTimeString() : '–'}
+                                      {started ? started.toLocaleTimeString() : 'â€“'}
                                     </div>
                                   </div>
                                   <div>
@@ -3007,7 +3617,7 @@ export default function App() {
             </div>
 
             {/* Read-only logs inspector right drawer */}
-            {/* Read-only logs inspector right drawer — only show if a node is selected */}
+            {/* Read-only logs inspector right drawer â€” only show if a node is selected */}
             {inspectorViewMode === 'canvas' && selectedInspectorNode && (
               <div className="details-drawer glass" style={{ width: '28%', minWidth: '260px', maxWidth: '480px', height: '100%', flexShrink: 0 }}>
                 <div className="drawer-header">
@@ -3475,7 +4085,7 @@ export default function App() {
                         placeholder="alerts@company.com, ops@company.com"
                       />
                       <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block', marginTop: '6px', lineHeight: 1.4 }}>
-                        💡 Enter one or multiple email addresses separated by commas. If a step fails and terminates the run, a simulated failure alert email will be sent and logged in the backend.
+                        ðŸ’¡ Enter one or multiple email addresses separated by commas. If a step fails and terminates the run, a simulated failure alert email will be sent and logged in the backend.
                       </span>
                     </div>
 
@@ -4168,7 +4778,7 @@ export default function App() {
                         <span style={{ fontStyle: 'italic', color: 'var(--text-dark)' }}>No expected input schema defined.</span>
                       )}
                       <span style={{ display: 'block', fontSize: '0.68rem', color: 'var(--text-dark)', marginTop: '4px' }}>
-                        💡 reference fields in steps using <code>{"{{projectInput.key}}"}</code>.
+                        ðŸ’¡ reference fields in steps using <code>{"{{projectInput.key}}"}</code>.
                       </span>
                     </div>
 
