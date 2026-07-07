@@ -30,6 +30,7 @@ export function WorkflowsPage() {
     expanded: boolean;
   } | null>(null);
   const pollRef = React.useRef<any>(null);
+  const terminalRef = React.useRef<HTMLDivElement>(null);
 
   const stopPolling = () => {
     if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
@@ -50,6 +51,10 @@ export function WorkflowsPage() {
         completedAt: run.completed_at,
       } : prev);
       if (run.status !== 'running') stopPolling();
+      // Auto-scroll terminal to bottom
+      if (terminalRef.current) {
+        terminalRef.current.scrollTop = terminalRef.current.scrollHeight;
+      }
     } catch {}
   }, []);
 
@@ -565,138 +570,208 @@ export function WorkflowsPage() {
     </div>
   </div>
 
-  {/* ── Inline Run Result Panel ─────────────────────────────────────── */}
+  {/* ── Terminal-style Run Output Panel ────────────────────────────── */}
   {inlineRun && (
     <div style={{
       position: 'fixed', bottom: 0, left: sidebarCollapsed ? '60px' : '220px', right: 0,
-      background: 'var(--card-bg)', borderTop: '1px solid var(--border-color)',
-      boxShadow: '0 -4px 24px rgba(0,0,0,0.25)', zIndex: 100,
-      transition: 'left 0.2s',
+      background: '#0d1117', borderTop: '2px solid #30363d',
+      boxShadow: '0 -8px 32px rgba(0,0,0,0.5)', zIndex: 100,
+      display: 'flex', flexDirection: 'column',
+      height: inlineRun.expanded ? '340px' : '40px',
+      transition: 'height 0.2s ease, left 0.2s',
     }}>
-      {/* Header bar */}
+      {/* Title bar */}
       <div style={{
-        display: 'flex', alignItems: 'center', gap: '10px',
-        padding: '10px 20px', borderBottom: inlineRun.expanded ? '1px solid var(--border-color)' : 'none',
-        cursor: 'pointer',
+        display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0,
+        padding: '0 14px', height: '40px',
+        borderBottom: inlineRun.expanded ? '1px solid #21262d' : 'none',
+        cursor: 'pointer', userSelect: 'none',
       }} onClick={() => setInlineRun(r => r ? { ...r, expanded: !r.expanded } : r)}>
-        {/* Status icon */}
-        {inlineRun.status === 'running' && (
-          <span style={{ display: 'flex', animation: 'spin 1s linear infinite' }}>
-            <Loader size={15} color="var(--accent-light)" />
-          </span>
-        )}
-        {inlineRun.status === 'completed' && <CheckCircle size={15} color="var(--success)" />}
-        {inlineRun.status === 'failed'    && <AlertCircle size={15} color="var(--danger)" />}
+        {/* Traffic-light dots */}
+        <div style={{ display: 'flex', gap: '5px', flexShrink: 0 }}>
+          <div style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#ff5f57' }} />
+          <div style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#febc2e' }} />
+          <div style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#28c840' }} />
+        </div>
 
-        <span style={{ fontWeight: 600, fontSize: '0.85rem', color: 'var(--text-main)' }}>
+        <span style={{ fontFamily: 'monospace', fontSize: '0.75rem', color: '#8b949e', marginLeft: '4px' }}>
+          run
+        </span>
+        <span style={{ fontFamily: 'monospace', fontSize: '0.78rem', color: '#e6edf3', fontWeight: 600 }}>
           {inlineRun.workflowName}
         </span>
-        <span style={{
-          padding: '2px 8px', fontSize: '0.7rem', fontWeight: 700, borderRadius: '4px',
-          background: inlineRun.status === 'running'   ? 'rgba(99,102,241,0.15)'
-                    : inlineRun.status === 'completed' ? 'rgba(16,185,129,0.12)'
-                    : 'rgba(239,68,68,0.12)',
-          color:      inlineRun.status === 'running'   ? 'var(--accent-light)'
-                    : inlineRun.status === 'completed' ? 'var(--success)'
-                    : 'var(--danger)',
-        }}>
-          {inlineRun.status === 'running' ? 'Running…' : inlineRun.status === 'completed' ? 'Completed' : 'Failed'}
-        </span>
 
-        {inlineRun.completedAt && (
-          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-            {(() => {
-              const ms = new Date(inlineRun.completedAt).getTime() - new Date(inlineRun.startedAt).getTime();
-              return ms < 1000 ? `${ms}ms` : `${(ms/1000).toFixed(1)}s`;
-            })()}
+        {/* Live status indicator */}
+        {inlineRun.status === 'running' && (
+          <span style={{ display: 'flex', alignItems: 'center', gap: '5px', marginLeft: '4px' }}>
+            <span style={{ display: 'flex', animation: 'spin 1s linear infinite' }}><Loader size={12} color="#79c0ff" /></span>
+            <span style={{ fontFamily: 'monospace', fontSize: '0.72rem', color: '#79c0ff' }}>running…</span>
           </span>
         )}
+        {inlineRun.status === 'completed' && (
+          <span style={{ display: 'flex', alignItems: 'center', gap: '5px', marginLeft: '4px' }}>
+            <span style={{ fontFamily: 'monospace', fontSize: '0.72rem', color: '#3fb950' }}>
+              ✓ completed
+              {inlineRun.completedAt && (() => {
+                const ms = new Date(inlineRun.completedAt).getTime() - new Date(inlineRun.startedAt).getTime();
+                return ` (${ms < 1000 ? `${ms}ms` : `${(ms/1000).toFixed(1)}s`})`;
+              })()}
+            </span>
+          </span>
+        )}
+        {inlineRun.status === 'failed' && (
+          <span style={{ fontFamily: 'monospace', fontSize: '0.72rem', color: '#f85149', marginLeft: '4px' }}>✗ failed</span>
+        )}
 
-        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '6px' }} onClick={e => e.stopPropagation()}>
           {inlineRun.runId && (
             <button
-              className="btn btn-secondary"
-              style={{ height: '26px', padding: '0 10px', fontSize: '0.72rem', gap: '4px' }}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (inlineRun.runId) {
-                  stopPolling();
-                  navigate(buildRoute.inspector(activeProject?.id, inlineRun.runId));
-                }
-              }}
+              style={{ background: 'none', border: '1px solid #30363d', borderRadius: '4px', cursor: 'pointer', color: '#8b949e', padding: '2px 8px', fontSize: '0.7rem', display: 'flex', alignItems: 'center', gap: '4px', fontFamily: 'monospace' }}
+              onClick={() => { stopPolling(); navigate(buildRoute.inspector(activeProject?.id, inlineRun.runId)); }}
             >
-              <ExternalLink size={11} />
-              <span>Full Inspector</span>
+              <ExternalLink size={10} />full inspector
             </button>
           )}
           <button
-            className="btn btn-secondary"
-            style={{ height: '26px', width: '26px', padding: '0', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-            onClick={(e) => { e.stopPropagation(); setInlineRun(r => r ? { ...r, expanded: !r.expanded } : r); }}
-            aria-label={inlineRun.expanded ? 'Collapse panel' : 'Expand panel'}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#8b949e', padding: '2px 6px', display: 'flex', alignItems: 'center' }}
+            onClick={() => setInlineRun(r => r ? { ...r, expanded: !r.expanded } : r)}
+            aria-label={inlineRun.expanded ? 'Collapse' : 'Expand'}
           >
-            {inlineRun.expanded ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+            {inlineRun.expanded ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
           </button>
           <button
-            className="btn btn-secondary"
-            style={{ height: '26px', width: '26px', padding: '0', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-            onClick={(e) => { e.stopPropagation(); stopPolling(); setInlineRun(null); }}
-            aria-label="Dismiss"
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#8b949e', padding: '2px 6px', display: 'flex', alignItems: 'center' }}
+            onClick={() => { stopPolling(); setInlineRun(null); }}
+            aria-label="Close terminal"
           >
-            <X size={13} />
+            <X size={14} />
           </button>
         </div>
       </div>
 
-      {/* Expanded step list */}
+      {/* Terminal output */}
       {inlineRun.expanded && (
-        <div style={{ maxHeight: '220px', overflowY: 'auto', padding: '10px 20px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          {inlineRun.status === 'running' && inlineRun.steps.length === 0 && (
-            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', padding: '8px 0' }}>
-              Waiting for first step to execute…
+        <div style={{
+          flex: 1, overflowY: 'auto', padding: '10px 16px',
+          fontFamily: '"Cascadia Code", "Fira Code", "Consolas", "SF Mono", monospace',
+          fontSize: '0.76rem', lineHeight: 1.7, color: '#c9d1d9',
+        }} ref={terminalRef}>
+          {/* Run header */}
+          <div style={{ color: '#8b949e', marginBottom: '6px' }}>
+            {'─'.repeat(60)}
+          </div>
+          <div>
+            <span style={{ color: '#8b949e' }}>$ </span>
+            <span style={{ color: '#79c0ff' }}>workflow trigger</span>
+            <span style={{ color: '#e6edf3' }}> {inlineRun.workflowId}</span>
+          </div>
+          {inlineRun.runId && (
+            <div style={{ color: '#8b949e', fontSize: '0.7rem' }}>
+              run_id: <span style={{ color: '#a5d6ff' }}>{inlineRun.runId}</span>
             </div>
           )}
+          <div style={{ color: '#8b949e', marginTop: '2px', marginBottom: '8px' }}>
+            {'─'.repeat(60)}
+          </div>
+
+          {/* Waiting state */}
+          {inlineRun.status === 'running' && inlineRun.steps.length === 0 && !inlineRun.errorMessage && (
+            <div style={{ color: '#8b949e' }}>
+              <span style={{ display: 'inline-flex', animation: 'spin 1s linear infinite', marginRight: '8px', verticalAlign: 'middle' }}>
+                <Loader size={12} />
+              </span>
+              waiting for execution to begin…
+            </div>
+          )}
+
+          {/* Trigger-level error (before any step ran) */}
           {inlineRun.errorMessage && inlineRun.steps.length === 0 && (
-            <div style={{ fontSize: '0.8rem', color: 'var(--danger)', padding: '8px 0' }}>
-              {inlineRun.errorMessage}
+            <div style={{ color: '#f85149' }}>
+              <span style={{ color: '#8b949e' }}>ERR  </span>{inlineRun.errorMessage}
             </div>
           )}
-          {inlineRun.steps.map((step: any, i: number) => (
-            <div key={step.id || i} style={{
-              display: 'flex', alignItems: 'center', gap: '10px', padding: '7px 12px',
-              background: 'var(--bg-tertiary)', borderRadius: '6px',
-              border: `1px solid ${step.status === 'completed' ? 'rgba(16,185,129,0.2)' : step.status === 'failed' ? 'rgba(239,68,68,0.2)' : 'rgba(99,102,241,0.2)'}`,
-            }}>
-              {step.status === 'completed' && <CheckCircle size={13} color="var(--success)" style={{ flexShrink: 0 }} />}
-              {step.status === 'failed'    && <AlertCircle size={13} color="var(--danger)"  style={{ flexShrink: 0 }} />}
-              {step.status === 'running'   && <span style={{ animation: 'spin 1s linear infinite', display: 'flex' }}><Loader size={13} color="var(--accent-light)" style={{ flexShrink: 0 }} /></span>}
-              <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-main)', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {step.node_name || step.node_id}
-              </span>
-              <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', flexShrink: 0, textTransform: 'capitalize' }}>
-                {step.node_type}
-              </span>
-              {step.error_message && (
-                <span style={{ fontSize: '0.7rem', color: 'var(--danger)', maxWidth: '260px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={step.error_message}>
-                  {step.error_message}
-                </span>
-              )}
-              {step.completed_at && step.started_at && (
-                <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', flexShrink: 0 }}>
-                  {(() => {
-                    const ms = new Date(step.completed_at).getTime() - new Date(step.started_at).getTime();
-                    return ms < 1000 ? `${ms}ms` : `${(ms/1000).toFixed(1)}s`;
-                  })()}
-                </span>
-              )}
-            </div>
-          ))}
+
+          {/* Steps output */}
+          {inlineRun.steps.map((step: any, i: number) => {
+            const stepMs = step.completed_at && step.started_at
+              ? new Date(step.completed_at).getTime() - new Date(step.started_at).getTime()
+              : null;
+            const logs: string[] = step.logs ? step.logs.split('\n').filter(Boolean) : [];
+            const output = step.output_data;
+
+            return (
+              <div key={step.id || i} style={{ marginBottom: '10px' }}>
+                {/* Step header */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '2px' }}>
+                  <span style={{ color: step.status === 'completed' ? '#3fb950' : step.status === 'failed' ? '#f85149' : '#79c0ff' }}>
+                    {step.status === 'completed' ? '✓' : step.status === 'failed' ? '✗' : '›'}
+                  </span>
+                  <span style={{ color: '#e6edf3', fontWeight: 600 }}>[{step.node_name || step.node_id}]</span>
+                  <span style={{ color: '#6e7681' }}>({step.node_type})</span>
+                  {stepMs !== null && (
+                    <span style={{ color: '#6e7681', marginLeft: 'auto' }}>
+                      {stepMs < 1000 ? `${stepMs}ms` : `${(stepMs/1000).toFixed(2)}s`}
+                    </span>
+                  )}
+                </div>
+
+                {/* Execution logs */}
+                {logs.map((line, li) => (
+                  <div key={li} style={{
+                    paddingLeft: '20px', color:
+                      /error|fail|exception/i.test(line) ? '#f85149' :
+                      /warn/i.test(line)  ? '#e3b341' :
+                      /success|completed|✓/i.test(line) ? '#3fb950' :
+                      '#8b949e',
+                  }}>
+                    {line}
+                  </div>
+                ))}
+
+                {/* Full output JSON */}
+                {output && (
+                  <div style={{ paddingLeft: '20px', marginTop: '4px' }}>
+                    <div style={{ color: '#6e7681', fontSize: '0.7rem', marginBottom: '2px' }}>output:</div>
+                    <pre style={{
+                      margin: 0, padding: '8px 10px', background: '#161b22',
+                      border: '1px solid #21262d', borderRadius: '4px',
+                      color: '#c9d1d9', fontSize: '0.72rem', overflowX: 'auto',
+                      whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxHeight: '160px', overflowY: 'auto',
+                    }}>
+                      {JSON.stringify(output, null, 2)}
+                    </pre>
+                  </div>
+                )}
+
+                {/* Step error */}
+                {step.error_message && (
+                  <div style={{ paddingLeft: '20px', color: '#f85149', marginTop: '2px' }}>
+                    <span style={{ color: '#6e7681' }}>error: </span>{step.error_message}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          {/* Final status line */}
+          {inlineRun.status !== 'running' && (
+            <>
+              <div style={{ color: '#8b949e', marginTop: '4px' }}>{'─'.repeat(60)}</div>
+              <div style={{ color: inlineRun.status === 'completed' ? '#3fb950' : '#f85149' }}>
+                <span style={{ color: '#8b949e' }}>$ </span>
+                Process exited with code <span style={{ fontWeight: 700 }}>{inlineRun.status === 'completed' ? '0' : '1'}</span>
+                {inlineRun.status === 'completed' ? ' ✓' : ' ✗'}
+              </div>
+            </>
+          )}
         </div>
       )}
     </div>
   )}
 
-  <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
+  <style>{`
+    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+  `}</style>
 </>
   );
 }
