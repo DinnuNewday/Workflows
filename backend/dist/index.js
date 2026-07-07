@@ -11,6 +11,9 @@ const dotenv_1 = __importDefault(require("dotenv"));
 const net_1 = __importDefault(require("net"));
 const cookie_parser_1 = __importDefault(require("cookie-parser"));
 const express_rate_limit_1 = __importDefault(require("express-rate-limit"));
+const helmet_1 = __importDefault(require("helmet"));
+const uuid_1 = require("uuid");
+const logger_1 = __importDefault(require("./logger"));
 const db_1 = require("./db");
 const projects_1 = __importDefault(require("./routes/projects"));
 const workflows_1 = __importDefault(require("./routes/workflows"));
@@ -57,20 +60,42 @@ async function selectServerPort() {
         if (await isPortAvailable(port)) {
             return { selectedPort: port, preferredPort, usedFallback: port !== preferredPort };
         }
-        console.warn(`Port ${port} is already in use. Trying next fallback port...`);
+        logger_1.default.warn({ port }, 'Port in use, trying next fallback');
     }
     throw new Error(`No available ports found in fallback list: ${candidatePorts.join(', ')}`);
 }
 app.use((0, cors_1.default)({
-    // HIGH #18 — restrict CORS to known origins
     origin: process.env.ALLOWED_ORIGINS
         ? process.env.ALLOWED_ORIGINS.split(',').map(o => o.trim())
         : ['http://localhost:5173', 'http://localhost:5174', 'http://localhost:3000'],
-    credentials: true, // required for httpOnly cookie auth
+    credentials: true,
+}));
+// LOW #30 — Content Security Policy via helmet
+app.use((0, helmet_1.default)({
+    contentSecurityPolicy: {
+        directives: {
+            defaultSrc: ["'self'"],
+            scriptSrc: ["'self'", "'unsafe-inline'"], // unsafe-inline needed for React prod build; tighten with nonce in v2
+            styleSrc: ["'self'", "'unsafe-inline'"],
+            imgSrc: ["'self'", 'data:', 'blob:'],
+            connectSrc: ["'self'"],
+            fontSrc: ["'self'", 'data:'],
+            objectSrc: ["'none'"],
+            frameAncestors: ["'none'"],
+        },
+    },
+    crossOriginEmbedderPolicy: false, // needed for React Flow canvas
 }));
 app.use(express_1.default.json({ limit: '50mb' }));
 app.use(express_1.default.urlencoded({ limit: '50mb', extended: true }));
 app.use((0, cookie_parser_1.default)());
+// MEDIUM #22 — Request correlation ID + structured access logging
+app.use((req, res, next) => {
+    req.correlationId = req.headers['x-correlation-id'] || (0, uuid_1.v4)();
+    res.setHeader('x-correlation-id', req.correlationId);
+    logger_1.default.info({ correlationId: req.correlationId, method: req.method, path: req.path }, 'Request');
+    next();
+});
 // ── Rate limiting — HIGH #19 ────────────────────────────────────────────────
 const authLimiter = (0, express_rate_limit_1.default)({
     windowMs: 15 * 60 * 1000, // 15 minutes
@@ -147,7 +172,7 @@ app.post('/api/:project/:workflowname', async (req, res) => {
 // Serve frontend static assets in production
 const frontendDistPath = path_1.default.join(__dirname, '..', '..', 'frontend', 'dist');
 if (!fs_1.default.existsSync(frontendDistPath)) {
-    console.warn(`WARNING: Frontend dist folder not found at ${frontendDistPath}. Run 'npm run build' to compile the frontend.`);
+    logger_1.default.warn({ frontendDistPath }, 'Frontend dist folder not found. Run npm run build first.');
 }
 app.use(express_1.default.static(frontendDistPath));
 // Fallback to SPA Index for non-API requests
@@ -166,10 +191,10 @@ app.get('*', (req, res, next) => {
         }
     });
 });
-// ── Global error handler — MEDIUM #15 (sanitise internal errors) ────────────
+// ── Global error handler — MEDIUM #15 (sanitise) + MEDIUM #22 (structured log) ──
 app.use((err, req, res, _next) => {
-    const correlationId = Math.random().toString(36).slice(2, 10);
-    console.error(`[ERROR ${correlationId}] ${req.method} ${req.path}`, err);
+    const correlationId = req.correlationId || (0, uuid_1.v4)();
+    logger_1.default.error({ err, correlationId, method: req.method, path: req.path }, 'Unhandled error');
     res.status(err.status || 500).json({
         error: process.env.NODE_ENV === 'production'
             ? `An internal error occurred. Reference: ${correlationId}`
@@ -187,7 +212,7 @@ async function startServer() {
             required.push('ALLOWED_ORIGINS');
     }
     if (required.length > 0) {
-        console.error(`FATAL: Missing required environment variables: ${required.join(', ')}`);
+        logger_1.default.error({ missing: required }, 'FATAL: Missing required environment variables');
         process.exit(1);
     }
     try {
@@ -195,10 +220,10 @@ async function startServer() {
         process.env.PORT = String(selectedPort);
         process.env.APP_BASE_URL = `http://localhost:${selectedPort}`;
         if (usedFallback) {
-            console.warn(`Port fallback engaged: switched from ${preferredPort} to ${selectedPort}.`);
+            logger_1.default.warn({ preferredPort, selectedPort }, 'Port fallback engaged');
         }
         else {
-            console.log(`Port selection: using preferred port ${selectedPort}.`);
+            logger_1.default.info({ selectedPort }, 'Port selection: using preferred port');
         }
         // 1. Initialize DB
         await (0, db_1.initDb)();
@@ -206,28 +231,22 @@ async function startServer() {
         await (0, seedCrmPushNotification_1.seedCrmPushNotification)();
         // 3. Start Database Queue Worker
         (0, queueWorker_1.startQueueWorker)();
-        // 3. Start Database Queue Worker
-        (0, queueWorker_1.startQueueWorker)();
         // 4. Start triggers for active workflows
         await (0, triggerManager_1.initAllTriggers)();
         // 5. Start HTTP Server
         const server = app.listen(selectedPort, () => {
-            console.log(`=================================================`);
-            console.log(` Workflow Orchestrator running on port ${selectedPort} `);
-            console.log(` REST APIs: http://localhost:${selectedPort}/api `);
-            console.log(` Web App UI: http://localhost:${selectedPort} `);
-            console.log(`=================================================`);
+            logger_1.default.info({ port: selectedPort, api: `http://localhost:${selectedPort}/api`, ui: `http://localhost:${selectedPort}` }, 'Workflow Orchestrator started');
         });
         // ── Graceful shutdown — MEDIUM #26 ─────────────────────────────────────
         const shutdown = (signal) => {
-            console.log(`\n[${signal}] Graceful shutdown initiated...`);
+            logger_1.default.info({ signal }, 'Graceful shutdown initiated');
             server.close(async () => {
-                console.log('HTTP server closed. Exiting.');
+                logger_1.default.info('HTTP server closed. Exiting.');
                 process.exit(0);
             });
             // Force exit after 10s if server doesn't close cleanly
             setTimeout(() => {
-                console.error('Forced shutdown after timeout.');
+                logger_1.default.error('Forced shutdown after timeout.');
                 process.exit(1);
             }, 10_000).unref();
         };
@@ -235,7 +254,7 @@ async function startServer() {
         process.on('SIGINT', () => shutdown('SIGINT'));
     }
     catch (error) {
-        console.error('Failed to start server:', error);
+        logger_1.default.error({ error }, 'Failed to start server');
         process.exit(1);
     }
 }
