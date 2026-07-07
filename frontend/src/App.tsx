@@ -369,6 +369,8 @@ export default function App() {
   const [adminUsersLoading, setAdminUsersLoading] = useState(false);
   const [showAddUserModal, setShowAddUserModal] = useState(false);
   const [adminActiveTab, setAdminActiveTab] = useState<'users'>('users');
+  const [adminUserSearch, setAdminUserSearch] = useState('');
+  const [adminUserSort, setAdminUserSort] = useState<'username-asc' | 'username-desc' | 'role-asc' | 'role-desc' | 'created-desc' | 'created-asc' | 'status-asc' | 'status-desc'>('username-asc');
   const [newUserForm, setNewUserForm] = useState({ username: '', password: '', role: 'user', display_name: '', sso_token: '' });
   const [newUserSaving, setNewUserSaving] = useState(false);
   const [resetPwdTarget, setResetPwdTarget] = useState<any>(null);
@@ -591,66 +593,66 @@ export default function App() {
   // Column Level Sorting Handlers
   const getSortIndicator = (field: 'workflow' | 'date' | 'status' | 'run' | 'trigger' | 'duration', currentSort: string) => {
     if (field === 'date') {
-      if (currentSort === 'date-desc') return ' â–¼';
-      if (currentSort === 'date-asc') return ' â–²';
+      if (currentSort === 'date-desc') return ' ▼';
+      if (currentSort === 'date-asc') return ' ▲';
     }
     if (field === 'workflow') {
-      if (currentSort === 'workflow-desc') return ' â–¼';
-      if (currentSort === 'workflow-asc') return ' â–²';
+      if (currentSort === 'workflow-desc') return ' ▼';
+      if (currentSort === 'workflow-asc') return ' ▲';
     }
     if (field === 'status') {
-      if (currentSort === 'status-desc') return ' â–¼';
-      if (currentSort === 'status-asc') return ' â–²';
+      if (currentSort === 'status-desc') return ' ▼';
+      if (currentSort === 'status-asc') return ' ▲';
     }
     if (field === 'run') {
-      if (currentSort === 'run-desc') return ' â–¼';
-      if (currentSort === 'run-asc') return ' â–²';
+      if (currentSort === 'run-desc') return ' ▼';
+      if (currentSort === 'run-asc') return ' ▲';
     }
     if (field === 'trigger') {
-      if (currentSort === 'trigger-desc') return ' â–¼';
-      if (currentSort === 'trigger-asc') return ' â–²';
+      if (currentSort === 'trigger-desc') return ' ▼';
+      if (currentSort === 'trigger-asc') return ' ▲';
     }
     if (field === 'duration') {
-      if (currentSort === 'duration-desc') return ' â–¼';
-      if (currentSort === 'duration-asc') return ' â–²';
+      if (currentSort === 'duration-desc') return ' ▼';
+      if (currentSort === 'duration-asc') return ' ▲';
     }
-    return ' â†•';
+    return ' ↕';
   };
 
   const getAuditSortIndicator = (field: 'workflow' | 'project' | 'status' | 'deleted' | 'run' | 'steps' | 'started' | 'reason', currentSort: string) => {
     if (field === 'deleted') {
-      if (currentSort === 'deleted-desc') return ' â–¼';
-      if (currentSort === 'deleted-asc') return ' â–²';
+      if (currentSort === 'deleted-desc') return ' ▼';
+      if (currentSort === 'deleted-asc') return ' ▲';
     }
     if (field === 'workflow') {
-      if (currentSort === 'workflow-desc') return ' â–¼';
-      if (currentSort === 'workflow-asc') return ' â–²';
+      if (currentSort === 'workflow-desc') return ' ▼';
+      if (currentSort === 'workflow-asc') return ' ▲';
     }
     if (field === 'project') {
-      if (currentSort === 'project-desc') return ' â–¼';
-      if (currentSort === 'project-asc') return ' â–²';
+      if (currentSort === 'project-desc') return ' ▼';
+      if (currentSort === 'project-asc') return ' ▲';
     }
     if (field === 'status') {
-      if (currentSort === 'status-desc') return ' â–¼';
-      if (currentSort === 'status-asc') return ' â–²';
+      if (currentSort === 'status-desc') return ' ▼';
+      if (currentSort === 'status-asc') return ' ▲';
     }
     if (field === 'run') {
-      if (currentSort === 'run-desc') return ' â–¼';
-      if (currentSort === 'run-asc') return ' â–²';
+      if (currentSort === 'run-desc') return ' ▼';
+      if (currentSort === 'run-asc') return ' ▲';
     }
     if (field === 'steps') {
-      if (currentSort === 'steps-desc') return ' â–¼';
-      if (currentSort === 'steps-asc') return ' â–²';
+      if (currentSort === 'steps-desc') return ' ▼';
+      if (currentSort === 'steps-asc') return ' ▲';
     }
     if (field === 'started') {
-      if (currentSort === 'started-desc') return ' â–¼';
-      if (currentSort === 'started-asc') return ' â–²';
+      if (currentSort === 'started-desc') return ' ▼';
+      if (currentSort === 'started-asc') return ' ▲';
     }
     if (field === 'reason') {
-      if (currentSort === 'reason-desc') return ' â–¼';
-      if (currentSort === 'reason-asc') return ' â–²';
+      if (currentSort === 'reason-desc') return ' ▼';
+      if (currentSort === 'reason-asc') return ' ▲';
     }
-    return ' â†•';
+    return ' ↕';
   };
 
   const handleToggleRunSort = (field: string) => {
@@ -705,26 +707,26 @@ export default function App() {
 
   const getProjectSortIndicator = (field: 'name' | 'desc' | 'created' | 'updated' | 'status', currentSort: string) => {
     if (field === 'name') {
-      if (currentSort === 'name-desc') return ' â–¼';
-      if (currentSort === 'name-asc') return ' â–²';
+      if (currentSort === 'name-desc') return ' ▼';
+      if (currentSort === 'name-asc') return ' ▲';
     }
     if (field === 'desc') {
-      if (currentSort === 'desc-desc') return ' â–¼';
-      if (currentSort === 'desc-asc') return ' â–²';
+      if (currentSort === 'desc-desc') return ' ▼';
+      if (currentSort === 'desc-asc') return ' ▲';
     }
     if (field === 'created') {
-      if (currentSort === 'created-desc') return ' â–¼';
-      if (currentSort === 'created-asc') return ' â–²';
+      if (currentSort === 'created-desc') return ' ▼';
+      if (currentSort === 'created-asc') return ' ▲';
     }
     if (field === 'updated') {
-      if (currentSort === 'updated-desc') return ' â–¼';
-      if (currentSort === 'updated-asc') return ' â–²';
+      if (currentSort === 'updated-desc') return ' ▼';
+      if (currentSort === 'updated-asc') return ' ▲';
     }
     if (field === 'status') {
-      if (currentSort === 'status-desc') return ' â–¼';
-      if (currentSort === 'status-asc') return ' â–²';
+      if (currentSort === 'status-desc') return ' ▼';
+      if (currentSort === 'status-asc') return ' ▲';
     }
-    return ' â†•';
+    return ' ↕';
   };
 
   const handleToggleProjectSort = (field: string) => {
@@ -2088,6 +2090,43 @@ export default function App() {
             <div style={{ flex: 1, overflowY: 'auto', padding: '24px 32px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
               {adminActiveTab === 'users' && (
                 <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+                  {/* Toolbar */}
+                  <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <input
+                      type="text"
+                      className="form-input"
+                      style={{ width: '220px', height: '32px', fontSize: '0.8rem', padding: '4px 10px' }}
+                      placeholder="Search users..."
+                      value={adminUserSearch}
+                      onChange={e => setAdminUserSearch(e.target.value)}
+                    />
+                    <select
+                      className="form-select"
+                      style={{ width: '170px', height: '32px', fontSize: '0.8rem', padding: '4px 8px' }}
+                      value={adminUserSort}
+                      onChange={e => setAdminUserSort(e.target.value as typeof adminUserSort)}
+                    >
+                      <option value="username-asc">Username: A–Z</option>
+                      <option value="username-desc">Username: Z–A</option>
+                      <option value="role-asc">Role: A–Z</option>
+                      <option value="role-desc">Role: Z–A</option>
+                      <option value="status-asc">Status: Active first</option>
+                      <option value="status-desc">Status: Inactive first</option>
+                      <option value="created-desc">Newest first</option>
+                      <option value="created-asc">Oldest first</option>
+                    </select>
+                    <span style={{ marginLeft: 'auto', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                      {(() => {
+                        const q = adminUserSearch.trim().toLowerCase();
+                        const count = q ? adminUsers.filter(u =>
+                          u.username.toLowerCase().includes(q) ||
+                          (u.display_name || '').toLowerCase().includes(q) ||
+                          u.role.toLowerCase().includes(q)
+                        ).length : adminUsers.length;
+                        return `${count} user${count !== 1 ? 's' : ''}`;
+                      })()}
+                    </span>
+                  </div>
                   {adminUsersLoading ? (
                   <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
                     <RefreshCw size={20} style={{ animation: 'spin 1s linear infinite', marginBottom: '8px' }} />
@@ -2097,16 +2136,45 @@ export default function App() {
                   <table className="run-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
                     <thead>
                       <tr>
-                        <th>Username</th>
+                        <th style={{ cursor: 'pointer', userSelect: 'none' }} onClick={() => setAdminUserSort(s => s === 'username-asc' ? 'username-desc' : 'username-asc')}>
+                          Username <span style={{ fontSize: '0.65rem', opacity: adminUserSort.startsWith('username') ? 1 : 0.3 }}>{adminUserSort === 'username-asc' ? '▲' : adminUserSort === 'username-desc' ? '▼' : '↕'}</span>
+                        </th>
                         <th>Display Name</th>
-                        <th>Role</th>
-                        <th>Status</th>
-                        <th>Created</th>
+                        <th style={{ cursor: 'pointer', userSelect: 'none' }} onClick={() => setAdminUserSort(s => s === 'role-asc' ? 'role-desc' : 'role-asc')}>
+                          Role <span style={{ fontSize: '0.65rem', opacity: adminUserSort.startsWith('role') ? 1 : 0.3 }}>{adminUserSort === 'role-asc' ? '▲' : adminUserSort === 'role-desc' ? '▼' : '↕'}</span>
+                        </th>
+                        <th style={{ cursor: 'pointer', userSelect: 'none' }} onClick={() => setAdminUserSort(s => s === 'status-asc' ? 'status-desc' : 'status-asc')}>
+                          Status <span style={{ fontSize: '0.65rem', opacity: adminUserSort.startsWith('status') ? 1 : 0.3 }}>{adminUserSort === 'status-asc' ? '▲' : adminUserSort === 'status-desc' ? '▼' : '↕'}</span>
+                        </th>
+                        <th style={{ cursor: 'pointer', userSelect: 'none' }} onClick={() => setAdminUserSort(s => s === 'created-desc' ? 'created-asc' : 'created-desc')}>
+                          Created <span style={{ fontSize: '0.65rem', opacity: adminUserSort.startsWith('created') ? 1 : 0.3 }}>{adminUserSort === 'created-asc' ? '▲' : adminUserSort === 'created-desc' ? '▼' : '↕'}</span>
+                        </th>
                         <th style={{ textAlign: 'right', paddingRight: '16px' }}>Actions</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {adminUsers.map(u => (
+                      {(() => {
+                        const q = adminUserSearch.trim().toLowerCase();
+                        let list = q
+                          ? adminUsers.filter(u =>
+                              u.username.toLowerCase().includes(q) ||
+                              (u.display_name || '').toLowerCase().includes(q) ||
+                              u.role.toLowerCase().includes(q)
+                            )
+                          : [...adminUsers];
+                        list.sort((a, b) => {
+                          if (adminUserSort === 'username-asc') return a.username.localeCompare(b.username);
+                          if (adminUserSort === 'username-desc') return b.username.localeCompare(a.username);
+                          if (adminUserSort === 'role-asc') return a.role.localeCompare(b.role);
+                          if (adminUserSort === 'role-desc') return b.role.localeCompare(a.role);
+                          if (adminUserSort === 'status-asc') return (b.active ? 1 : 0) - (a.active ? 1 : 0);
+                          if (adminUserSort === 'status-desc') return (a.active ? 1 : 0) - (b.active ? 1 : 0);
+                          if (adminUserSort === 'created-desc') return new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime();
+                          if (adminUserSort === 'created-asc') return new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime();
+                          return 0;
+                        });
+                        return list;
+                      })().map(u => (
                         <tr key={u.id}>
                           <td style={{ fontWeight: 600, fontFamily: 'var(--font-mono)', fontSize: '0.82rem' }}>
                             {u.username}
@@ -2154,9 +2222,20 @@ export default function App() {
                           </td>
                         </tr>
                       ))}
-                      {adminUsers.length === 0 && (
-                        <tr><td colSpan={6} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>No users found</td></tr>
-                      )}
+                      {(() => {
+                        const q = adminUserSearch.trim().toLowerCase();
+                        const filtered = q ? adminUsers.filter(u =>
+                          u.username.toLowerCase().includes(q) ||
+                          (u.display_name || '').toLowerCase().includes(q) ||
+                          u.role.toLowerCase().includes(q)
+                        ) : adminUsers;
+                        if (filtered.length > 0) return null;
+                        return (
+                          <tr><td colSpan={6} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>
+                            {q ? `No users matching "${adminUserSearch}"` : 'No users found'}
+                          </td></tr>
+                        );
+                      })()}
                     </tbody>
                   </table>
                 )}
