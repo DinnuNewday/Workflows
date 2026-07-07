@@ -120,7 +120,7 @@ export function AppLayout() {
             <li
               className={`nav-item ${page === 'runs' && !activeWorkflow ? 'active' : ''}`}
               style={{ justifyContent: sidebarCollapsed ? 'center' : 'flex-start', padding: sidebarCollapsed ? '10px' : '9px 12px' }}
-              onClick={() => { setActiveWorkflow(null); setRunsPage(1); setRunSearch(''); navigate(activeProject ? buildRoute.runs(activeProject.id) : '/runs'); }}
+              onClick={() => { setActiveWorkflow(null); setRunsPage(1); setRunSearch(''); navigate(activeProject ? buildRoute.runs(activeProject.id) : buildRoute.globalRuns()); }}
               title={sidebarCollapsed ? 'Global Runs Log' : undefined}
             >
               <History size={15} style={{ flexShrink: 0 }} />

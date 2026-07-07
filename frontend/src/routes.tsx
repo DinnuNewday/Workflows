@@ -5,6 +5,7 @@
  *   /                           → Projects dashboard
  *   /profile                    → User profile
  *   /admin                      → Admin panel
+ *   /runs                       → Global run history (all projects)
  *   /projects/:projectId        → Workflows list for a project
  *   /projects/:projectId/editor/:workflowId  → Canvas editor
  *   /projects/:projectId/runs/:workflowId?   → Run history (optional workflow filter)
@@ -16,6 +17,7 @@ export const ROUTES = {
   HOME: '/',
   PROFILE: '/profile',
   ADMIN: '/admin',
+  GLOBAL_RUNS: '/runs',
   WORKFLOWS: '/projects/:projectId',
   EDITOR: '/projects/:projectId/editor/:workflowId',
   RUNS: '/projects/:projectId/runs',
@@ -29,6 +31,7 @@ export const buildRoute = {
   home: () => '/',
   profile: () => '/profile',
   admin: () => '/admin',
+  globalRuns: () => '/runs',
   workflows: (projectId: string) => `/projects/${projectId}`,
   editor: (projectId: string, workflowId: string) => `/projects/${projectId}/editor/${workflowId}`,
   runs: (projectId: string, workflowId?: string) =>

@@ -1806,6 +1806,7 @@ export default function App() {
               <Route path={ROUTES.HOME}                element={<ProjectsPage />} />
               <Route path={ROUTES.PROFILE}             element={<ProfilePage />} />
               <Route path={ROUTES.ADMIN}               element={<AdminPage />} />
+              <Route path={ROUTES.GLOBAL_RUNS}         element={<GlobalRunsWrapper />} />
               <Route path={ROUTES.WORKFLOWS}           element={<WorkflowsPageWrapper />} />
               <Route path={ROUTES.EDITOR}              element={<EditorPageWrapper />} />
               <Route path={ROUTES.RUNS}                element={<RunsPageWrapper />} />
@@ -1849,6 +1850,18 @@ function RouterSync() {
 }
 
 // ── Page wrappers that load data from URL params ───────────────────────────────
+
+/** /runs — global run history, no project context required */
+function GlobalRunsWrapper() {
+  const ctx = useAppContext();
+  // Clear project/workflow scope so RunsPage shows all runs
+  React.useEffect(() => {
+    ctx.setActiveWorkflow(null);
+    ctx.fetchRuns(undefined, 1);
+  }, []);
+  return <RunsPage />;
+}
+
 function WorkflowsPageWrapper() {
   const { projectId } = useParams<{ projectId: string }>();
   const ctx = useAppContext();
