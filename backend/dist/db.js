@@ -1,7 +1,11 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.initDb = initDb;
 exports.getDb = getDb;
+const bcrypt_1 = __importDefault(require("bcrypt"));
 let activeDb = null;
 // Helper to translate '?' placeholders to Postgres '$1, $2' or MSSQL '@p1, @p2'
 function translatePlaceholders(sql, type) {
@@ -382,6 +386,9 @@ async function initDb() {
     await runMigration("ALTER TABLE users ADD theme VARCHAR(20) DEFAULT 'dark';");
     await runMigration("ALTER TABLE users ADD active INT DEFAULT 1;");
     await runMigration("ALTER TABLE users ADD preferences TEXT;");
+    // Queue job retry columns (HIGH #12)
+    await runMigration("ALTER TABLE queue_jobs ADD error_message TEXT;");
+    await runMigration("ALTER TABLE queue_jobs ADD retry_after DATETIME;");
     // Seed default example if empty
     const projectCount = await activeDb.get('SELECT COUNT(*) as count FROM projects');
     const count = projectCount?.count ?? 0;
@@ -554,10 +561,30 @@ async function initDb() {
     // Seed default users if empty
     const userCount = await activeDb.get('SELECT COUNT(*) as count FROM users');
     if ((userCount?.count ?? 0) === 0) {
-        await activeDb.run('INSERT INTO users (id, username, password_hash, role, sso_token) VALUES (?, ?, ?, ?, ?)', ['user-admin', 'admin', 'admin123', 'admin', 'mock-sso-admin-token-999']);
-        await activeDb.run('INSERT INTO users (id, username, password_hash, role, sso_token) VALUES (?, ?, ?, ?, ?)', ['user-service', 'service_acc', 'service123', 'service', 'mock-sso-service-token-777']);
-        await activeDb.run('INSERT INTO users (id, username, password_hash, role, sso_token) VALUES (?, ?, ?, ?, ?)', ['user-dev', 'dev_user', 'dev123', 'user', 'mock-sso-user-token-111']);
-        console.log('Seeded default user accounts.');
+        // Seed with HASHED passwords — never store plain text
+        const [adminHash, serviceHash, devHash] = await Promise.all([
+            bcrypt_1.default.hash(process.env.DEFAULT_ADMIN_PASSWORD || 'ChangeMe_Admin1!', 12),
+            bcrypt_1.default.hash(process.env.DEFAULT_SERVICE_PASSWORD || 'ChangeMe_Service1!', 12),
+            bcrypt_1.default.hash(process.env.DEFAULT_DEV_PASSWORD || 'ChangeMe_Dev1!', 12),
+        ]);
+        await activeDb.run('INSERT INTO users (id, username, password_hash, role, sso_token) VALUES (?, ?, ?, ?, ?)', ['user-admin', 'admin', adminHash, 'admin', 'mock-sso-admin-token-999']);
+        await activeDb.run('INSERT INTO users (id, username, password_hash, role, sso_token) VALUES (?, ?, ?, ?, ?)', ['user-service', 'service_acc', serviceHash, 'service', 'mock-sso-service-token-777']);
+        await activeDb.run('INSERT INTO users (id, username, password_hash, role, sso_token) VALUES (?, ?, ?, ?, ?)', ['user-dev', 'dev_user', devHash, 'user', 'mock-sso-user-token-111']);
+        console.log('Seeded default user accounts with hashed passwords.');
+        console.log('[IMPORTANT] Default passwords set from env vars DEFAULT_ADMIN_PASSWORD / DEFAULT_SERVICE_PASSWORD / DEFAULT_DEV_PASSWORD.');
+        console.log('[IMPORTANT] If not set, temporary passwords were used — change them immediately.');
+    }
+    else {
+        // Migration: rehash any accounts that still have plain-text passwords
+        // (detectable because bcrypt hashes always start with $2b$)
+        const allUsers = await activeDb.all('SELECT id, password_hash FROM users', []);
+        for (const u of allUsers) {
+            if (u.password_hash && !String(u.password_hash).startsWith('$2')) {
+                const hashed = await bcrypt_1.default.hash(u.password_hash, 12);
+                await activeDb.run('UPDATE users SET password_hash = ? WHERE id = ?', [hashed, u.id]);
+                console.log(`[Security] Migrated plain-text password to bcrypt hash for user id=${u.id}`);
+            }
+        }
     }
     console.log(`Database initialized successfully. Type: ${dbType}`);
     return activeDb;

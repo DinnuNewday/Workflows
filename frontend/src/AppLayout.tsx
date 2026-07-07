@@ -79,6 +79,7 @@ export function AppLayout() {
             <button
               className="sidebar-collapse-btn"
               onClick={() => { setSidebarCollapsed(true); savePreference('sidebarCollapsed', true); }}
+              aria-label="Collapse sidebar"
               title="Collapse sidebar"
             >
               <ChevronLeft size={13} />
@@ -92,6 +93,7 @@ export function AppLayout() {
             <button
               className="sidebar-collapse-btn"
               onClick={() => { setSidebarCollapsed(false); savePreference('sidebarCollapsed', false); }}
+              aria-label="Expand sidebar"
               title="Expand sidebar"
               style={{ width: '30px', height: '30px' }}
             >
@@ -300,12 +302,15 @@ export function AppLayout() {
             )}
             <button className="sidebar-signout-btn"
               onClick={() => {
+                // HIGH #7 — Clear httpOnly cookie on the server + local state
+                import('axios').then(({ default: axios }) => axios.post('/api/auth/logout').catch(() => {}));
                 localStorage.removeItem('orchestrator_user');
                 localStorage.removeItem('orchestrator_token');
                 setCurrentUser(null);
                 setAuthToken(null);
                 showToast('Signed out successfully.', 'info');
               }}
+              aria-label="Sign out"
               title="Sign out">
               <Lock size={13} />
             </button>

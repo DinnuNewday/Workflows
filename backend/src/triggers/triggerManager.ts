@@ -49,8 +49,37 @@ export async function registerWatcher(workflow: any, isInitialStartup: boolean =
       return;
     }
 
-    // Resolve workspace relative paths if needed
+    // HIGH #10 — Path traversal prevention
+    // Resolve to absolute path and verify it stays within allowed base directories.
     const resolvedPath = path.resolve(folderPath);
+    const allowedBases: string[] = (process.env.ALLOWED_WATCH_DIRS || '')
+      .split(',')
+      .map(d => path.resolve(d.trim()))
+      .filter(Boolean);
+
+    // In development (no ALLOWED_WATCH_DIRS set), allow any path but warn loudly.
+    if (allowedBases.length > 0) {
+      const isAllowed = allowedBases.some(base => resolvedPath.startsWith(base + path.sep) || resolvedPath === base);
+      if (!isAllowed) {
+        console.error(
+          `[SECURITY] File watcher for workflow ${id} rejected: ` +
+          `path "${resolvedPath}" is outside allowed directories. ` +
+          `Set ALLOWED_WATCH_DIRS env var to permit specific directories.`
+        );
+        return;
+      }
+    } else if (process.env.NODE_ENV === 'production') {
+      console.error(
+        `[SECURITY] ALLOWED_WATCH_DIRS is not set in production. ` +
+        `File watcher for workflow ${id} rejected.`
+      );
+      return;
+    } else {
+      console.warn(
+        `[SECURITY WARNING] ALLOWED_WATCH_DIRS is not set. ` +
+        `File watcher for workflow ${id} is unrestricted (development mode only).`
+      );
+    }
     if (!fs.existsSync(resolvedPath)) {
       try {
         fs.mkdirSync(resolvedPath, { recursive: true });

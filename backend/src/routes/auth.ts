@@ -1,25 +1,40 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import { getDb } from '../db';
 import { v4 as uuidv4 } from 'uuid';
+import bcrypt from 'bcrypt';
+import jwt from 'jsonwebtoken';
+import { requireAdmin, requireAuth, getJwtSecret, AuthPayload } from '../middleware/auth.middleware';
 
 const router = Router();
+const BCRYPT_ROUNDS = 12;
 
-// ─── Helper: simple admin guard ─────────────────────────────────────────────
-function requireAdmin(req: any, res: any, next: any) {
-  const role = req.headers['x-user-role'];
-  if (role !== 'admin') {
-    return res.status(403).json({ error: 'Admin access required' });
-  }
-  next();
-}
+// ── Zod schemas — LOW #28 ────────────────────────────────────────────────────
+const loginSchema = z.object({
+  username: z.string().min(1).max(64),
+  password: z.string().min(8).max(128),
+});
 
-// ─── POST /api/auth/login ────────────────────────────────────────────────────
+const createUserSchema = z.object({
+  username: z.string().min(1).max(64),
+  password: z.string().min(8).max(128),
+  role: z.enum(['admin', 'editor', 'viewer']).default('viewer'),
+  display_name: z.string().max(128).optional(),
+});
+
+const changePasswordSchema = z.object({
+  current_password: z.string().min(1),
+  new_password: z.string().min(8).max(128),
+});
+
+// ─── POST /api/auth/login ─────────────────────────────────────────────────────
 router.post('/login', async (req, res) => {
   try {
-    const { username, password } = req.body;
-    if (!username || !password) {
-      return res.status(400).json({ error: 'Username and password are required' });
+    const parse = loginSchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: 'Username and password are required', details: parse.error.flatten() });
     }
+    const { username, password } = parse.data;
 
     const db = getDb();
     const user = await db.get(
@@ -27,7 +42,10 @@ router.post('/login', async (req, res) => {
       [username]
     );
 
-    if (!user || user.password_hash !== password) {
+    // Use a constant-time comparison to prevent timing attacks
+    const passwordValid = user ? await bcrypt.compare(password, user.password_hash) : false;
+    if (!user || !passwordValid) {
+      // Return same message for missing user and wrong password (prevents username enumeration)
       return res.status(401).json({ error: 'Invalid username or password' });
     }
 
@@ -35,10 +53,22 @@ router.post('/login', async (req, res) => {
       return res.status(403).json({ error: 'Account is deactivated. Contact your administrator.' });
     }
 
-    const mockToken = `session_token_${user.id}_${Date.now()}`;
+    // Issue a signed JWT — role is embedded in the payload (never trusted from headers)
+    const payload: AuthPayload = { sub: user.id, username: user.username, role: user.role };
+    const token = jwt.sign(payload, getJwtSecret(), { expiresIn: '8h' });
+
+    // HIGH #7 — Set JWT in httpOnly cookie (not accessible to JavaScript)
+    const isProduction = process.env.NODE_ENV === 'production';
+    res.cookie('auth_token', token, {
+      httpOnly: true,
+      secure: isProduction,   // HTTPS only in production
+      sameSite: 'strict',
+      maxAge: 8 * 60 * 60 * 1000, // 8 hours in ms
+      path: '/',
+    });
 
     res.json({
-      token: mockToken,
+      token, // also return in body for backwards-compat with existing frontend
       user: {
         id: user.id,
         username: user.username,
@@ -51,8 +81,15 @@ router.post('/login', async (req, res) => {
       }
     });
   } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    console.error('[auth/login]', error);
+    res.status(500).json({ error: 'Authentication failed' });
   }
+});
+
+// ─── POST /api/auth/logout ───────────────────────────────────────────────────
+router.post('/logout', (req, res) => {
+  res.clearCookie('auth_token', { httpOnly: true, sameSite: 'strict', path: '/' });
+  res.json({ message: 'Logged out successfully' });
 });
 
 // ─── GET /api/auth/profile ───────────────────────────────────────────────────
@@ -99,16 +136,16 @@ router.put('/profile', async (req, res) => {
 
     // Password change
     if (new_password) {
-      if (!current_password) {
-        return res.status(400).json({ error: 'Current password is required to set a new one' });
+      const pwParse = changePasswordSchema.safeParse({ current_password, new_password });
+      if (!pwParse.success) {
+        return res.status(400).json({ error: 'Validation failed', details: pwParse.error.flatten() });
       }
-      if (user.password_hash !== current_password) {
+      const currentValid = await bcrypt.compare(current_password, user.password_hash);
+      if (!currentValid) {
         return res.status(401).json({ error: 'Current password is incorrect' });
       }
-      if (new_password.length < 6) {
-        return res.status(400).json({ error: 'New password must be at least 6 characters' });
-      }
-      await db.run('UPDATE users SET password_hash = ? WHERE id = ?', [new_password, userId]);
+      const hashed = await bcrypt.hash(new_password, BCRYPT_ROUNDS);
+      await db.run('UPDATE users SET password_hash = ? WHERE id = ?', [hashed, userId]);
     }
 
     const newDisplayName = display_name !== undefined ? display_name : user.username;
@@ -170,13 +207,12 @@ router.get('/users', requireAdmin, async (req, res) => {
 // ─── ADMIN: POST /api/auth/users — create new user ───────────────────────────
 router.post('/users', requireAdmin, async (req, res) => {
   try {
-    const { username, password, role, display_name, sso_token } = req.body;
-    if (!username || !password) {
-      return res.status(400).json({ error: 'Username and password are required' });
+    const parse = createUserSchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: 'Validation failed', details: parse.error.flatten() });
     }
-    if (password.length < 6) {
-      return res.status(400).json({ error: 'Password must be at least 6 characters' });
-    }
+    const { username, password, role, display_name } = parse.data;
+    const sso_token = typeof req.body.sso_token === 'string' ? req.body.sso_token : null;
 
     const db = getDb();
     const existing = await db.get('SELECT id FROM users WHERE username = ?', [username]);
@@ -185,12 +221,13 @@ router.post('/users', requireAdmin, async (req, res) => {
     }
 
     const id = `user-${uuidv4().substring(0, 8)}`;
+    const hashed = await bcrypt.hash(password, BCRYPT_ROUNDS);
     await db.run(
       'INSERT INTO users (id, username, password_hash, role, sso_token, display_name, theme, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [id, username.toLowerCase(), password, role || 'user', sso_token || null, display_name || username, 'dark', 1]
+      [id, username.toLowerCase(), hashed, role || 'user', sso_token || null, display_name || username, 'dark', 1]
     );
 
-    const actor = (req.headers['x-username'] as string) || 'admin';
+    const actor = req.user?.username || 'admin';
     await db.run(
       `INSERT INTO audit_log (id, action, actor, target, details, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
       [uuidv4(), 'create_user', actor, username.toLowerCase(), JSON.stringify({ role: role || 'user' })]
@@ -217,7 +254,7 @@ router.put('/users/:id/status', requireAdmin, async (req, res) => {
 
     await db.run('UPDATE users SET active = ? WHERE id = ?', [active ? 1 : 0, id]);
 
-    const actor = (req.headers['x-username'] as string) || 'admin';
+    const actor = req.user?.username || 'admin';
     await db.run(
       `INSERT INTO audit_log (id, action, actor, target, details, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
       [uuidv4(), active ? 'activate_user' : 'deactivate_user', actor, user.username, null]
@@ -234,17 +271,18 @@ router.put('/users/:id/reset-password', requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
     const { new_password } = req.body;
-    if (!new_password || new_password.length < 6) {
-      return res.status(400).json({ error: 'New password must be at least 6 characters' });
+    if (!new_password || new_password.length < 8) {
+      return res.status(400).json({ error: 'New password must be at least 8 characters' });
     }
 
     const db = getDb();
     const user = await db.get('SELECT id, username FROM users WHERE id = ?', [id]);
     if (!user) return res.status(404).json({ error: 'User not found' });
 
-    await db.run('UPDATE users SET password_hash = ? WHERE id = ?', [new_password, id]);
+    const hashed = await bcrypt.hash(new_password, BCRYPT_ROUNDS);
+    await db.run('UPDATE users SET password_hash = ? WHERE id = ?', [hashed, id]);
 
-    const actor = (req.headers['x-username'] as string) || 'admin';
+    const actor = req.user?.username || 'admin';
     await db.run(
       `INSERT INTO audit_log (id, action, actor, target, details, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
       [uuidv4(), 'reset_password', actor, user.username, null]

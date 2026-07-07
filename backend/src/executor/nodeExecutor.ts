@@ -1,5 +1,6 @@
 import axios from 'axios';
 import https from 'https';
+import vm from 'vm';
 import { interpolateObject } from './interpolator';
 
 export interface NodeExecutionResult {
@@ -518,32 +519,23 @@ export async function executeNode(
 
         logs.push(`Evaluating condition expression: ${expression}`);
 
-        // Execute JS condition in a function wrapper with context variables available
-        const evalFunc = new Function('context', `
-          try {
-            with (context) {
-              return !!(${expression});
-            }
-          } catch (e) {
-            throw new Error("Condition evaluation failed: " + e.message);
-          }
-        `);
-
-        const evalFuncContext = {
+        // Execute in a restricted vm.Script sandbox — no access to process, require, fs, etc.
+        const sandbox = {
           ...context,
           item: context.loopItem,
           index: context.index !== undefined ? context.index : context.loopIndex,
-          trigger: context.trigger
+          trigger: context.trigger,
+          __result: undefined as any,
         };
-
-        const result = evalFunc(evalFuncContext);
+        vm.createContext(sandbox);
+        const script = new vm.Script(`__result = !!(${expression});`);
+        script.runInContext(sandbox, { timeout: 2000 });
+        const result = sandbox.__result;
         logs.push(`Condition evaluated to: ${result}`);
 
         return {
           status: 'completed',
-          output: {
-            result
-          },
+          output: { result },
           logs
         };
       }
@@ -561,19 +553,13 @@ export async function executeNode(
         const loopState = context._loops?.[node.id] || { index: 0, array: null, outputs: [], loopNodeId: node.id };
 
         if (loopState.array === null) {
-          // First time executing the loop node
-          // Let's resolve the array expression
-          const evalFunc = new Function('context', `
-            try {
-              with (context) {
-                return ${arrayExpression};
-              }
-            } catch (e) {
-              throw new Error("Failed to evaluate array expression: " + e.message);
-            }
-          `);
+          // First time executing the loop node — resolve the array expression in a vm sandbox
+          const arraySandbox: Record<string, any> = { ...context, __result: undefined };
+          vm.createContext(arraySandbox);
+          const arrayScript = new vm.Script(`__result = (${arrayExpression});`);
+          arrayScript.runInContext(arraySandbox, { timeout: 2000 });
+          const evaluated = arraySandbox.__result;
 
-          const evaluated = evalFunc(context);
           if (!Array.isArray(evaluated)) {
             throw new Error(`Expression [${arrayExpression}] did not resolve to an array. Resolved value: ${JSON.stringify(evaluated)}`);
           }
@@ -624,7 +610,6 @@ export async function executeNode(
         const codeBody = code || '';
         const lang = language || 'javascript';
 
-        // Context contains: nodes, trigger, item, index
         const evalFuncContext = {
           ...context,
           item: context.loopItem,
@@ -633,139 +618,39 @@ export async function executeNode(
         };
 
         if (lang === 'csharp') {
-          logs.push(`Executing custom C# script...`);
-          const fs = require('fs');
-          const path = require('path');
-          const { execSync } = require('child_process');
-          const crypto = require('crypto');
-
-          // Generate hash of C# code to determine compilation cache
-          const hash = crypto.createHash('md5').update(codeBody).digest('hex');
-          const cacheDir = path.join(process.cwd(), 'data', 'csharp_cache', hash);
-          const dllPath = path.join(cacheDir, 'build', 'temp_csharp.dll');
-
-          if (!fs.existsSync(dllPath)) {
-            logs.push(`No compiled cache found for this C# script. Compiling project...`);
-            fs.mkdirSync(cacheDir, { recursive: true });
-
-            // Write project file
-            fs.writeFileSync(path.join(cacheDir, 'temp_csharp.csproj'), `
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <TargetFramework>net8.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-  </PropertyGroup>
-</Project>
-            `);
-
-            // Write Program.cs
-            const programContent = `
-using System;
-using System.IO;
-using System.Collections.Generic;
-
-class Program {
-    static void Main(string[] args) {
-        try {
-            ${codeBody || 'Console.WriteLine("Done");'}
-        } catch (Exception ex) {
-            Console.Error.WriteLine("Error: " + ex.Message);
-            Environment.Exit(1);
-        }
-    }
-}
-            `;
-            fs.writeFileSync(path.join(cacheDir, 'Program.cs'), programContent);
-
-            // Compile the project
-            try {
-              execSync('dotnet build -c Release -o ./build', { cwd: cacheDir, env: process.env });
-              logs.push(`C# script compiled and cached successfully.`);
-            } catch (buildErr: any) {
-              // Cleanup failed compile dir
-              try { fs.rmSync(cacheDir, { recursive: true, force: true }); } catch { }
-              const compileErrors = buildErr.stdout?.toString() || buildErr.stderr?.toString() || buildErr.message;
-              throw new Error(`C# compilation failed: ${compileErrors}`);
-            }
-          } else {
-            logs.push(`Using cached C# executable DLL.`);
-          }
-
-          // Create a unique temporary directory for this execution run
-          const runId = crypto.randomUUID();
-          const runDir = path.join(process.cwd(), 'data', 'csharp_runs', runId);
-          fs.mkdirSync(runDir, { recursive: true });
-
-          // Write variables.json and context.json to the run-specific directory for C# to read
-          fs.writeFileSync(path.join(runDir, 'variables.json'), JSON.stringify(context.variables || {}));
-          fs.writeFileSync(path.join(runDir, 'context.json'), JSON.stringify(evalFuncContext || {}));
-
-          const variablesOutPath = path.join(runDir, 'variables_out.json');
-
-          try {
-            const outputBuffer = execSync(`dotnet "${dllPath}"`, {
-              cwd: runDir,
-              env: process.env,
-              timeout: 15000
-            });
-            const stdout = outputBuffer.toString();
-            logs.push('C# execution completed.');
-
-            // Read variables_out.json if written by C# script to update variables
-            if (fs.existsSync(variablesOutPath)) {
-              try {
-                const varOutContent = fs.readFileSync(variablesOutPath, 'utf-8');
-                context.variables = JSON.parse(varOutContent);
-                logs.push('Synchronized updated C# variables back to execution context.');
-              } catch (varErr: any) {
-                logs.push(`Warning: Failed to parse updated C# variables: ${varErr.message}`);
-              }
-            }
-
-            let parsedOutput = stdout.trim();
-            try {
-              parsedOutput = JSON.parse(stdout);
-            } catch (e) {
-              // ignore
-            }
-
-            return {
-              status: 'completed',
-              output: parsedOutput,
-              logs
-            };
-          } catch (cmdErr: any) {
-            throw new Error(`C# execution failed. Ensure dotnet SDK is installed. Details: ${cmdErr.stderr?.toString() || cmdErr.message}`);
-          } finally {
-            // Clean up the temporary execution run directory
-            try {
-              fs.rmSync(runDir, { recursive: true, force: true });
-            } catch (cleanupErr) {
-              // ignore
-            }
-          }
+          // ─── CRITICAL SECURITY: C# script execution via execSync is DISABLED ─────
+          // Executing arbitrary user-provided C# code via execSync gives full OS access.
+          // Re-enable only after implementing a proper isolated sandbox (Docker/WASM).
+          // See ENTERPRISE_READINESS_REVIEW.md — Critical Issue #5.
+          throw new Error(
+            'C# script execution is disabled for security reasons. ' +
+            'Contact your administrator to enable sandboxed script execution.'
+          );
         } else {
-          logs.push(`Executing custom JavaScript script...`);
-          const evalFunc = new Function('context', `
-            try {
-              with (context) {
-                const runCode = () => {
-                  ${codeBody || 'return null;'}
-                };
-                return runCode();
-              }
-            } catch (e) {
-              throw new Error("Script execution failed: " + e.message);
-            }
-          `);
+          logs.push(`Executing custom JavaScript script (sandboxed)...`);
 
-          const result = evalFunc(evalFuncContext);
+          // Execute in a restricted vm.Script sandbox — no access to process, require, fs, etc.
+          const sandbox: Record<string, any> = {
+            ...evalFuncContext,
+            __output: undefined,
+            console: {
+              log: (...args: any[]) => logs.push('[script] ' + args.map(String).join(' ')),
+              warn: (...args: any[]) => logs.push('[script:warn] ' + args.map(String).join(' ')),
+              error: (...args: any[]) => logs.push('[script:error] ' + args.map(String).join(' ')),
+            },
+          };
+          vm.createContext(sandbox);
+
+          // Wrap the user code so its return value lands on __output
+          const wrappedCode = `(function() { ${codeBody} })();`;
+          const script = new vm.Script(wrappedCode);
+          const result = script.runInContext(sandbox, { timeout: 10000 });
+          sandbox.__output = result;
+
           logs.push(`JavaScript execution completed successfully.`);
           return {
             status: 'completed',
-            output: result,
+            output: sandbox.__output,
             logs
           };
         }

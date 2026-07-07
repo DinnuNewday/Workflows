@@ -188,23 +188,22 @@ export default function App() {
   const [loginError, setLoginError] = useState('');
   const [loginLoading, setLoginLoading] = useState(false);
   const [showLoginPwd, setShowLoginPwd] = useState(false);
+  // MEDIUM #24: login credentials are App-local state used only by the inline login form;
+  // they are NOT passed into AppContext, so child components cannot access them.
 
   useEffect(() => {
+    // HIGH #7 — Send credentials (httpOnly cookies) with every request
+    axios.defaults.withCredentials = true;
+
+    // Keep Authorization header for backwards-compat with existing API clients
     if (authToken) {
       axios.defaults.headers.common['Authorization'] = `Bearer ${authToken}`;
     } else {
       delete axios.defaults.headers.common['Authorization'];
     }
-    if (currentUser?.role) {
-      axios.defaults.headers.common['x-user-role'] = currentUser.role;
-    } else {
-      delete axios.defaults.headers.common['x-user-role'];
-    }
-    if (currentUser?.username) {
-      axios.defaults.headers.common['x-username'] = currentUser.username;
-    } else {
-      delete axios.defaults.headers.common['x-username'];
-    }
+    // Remove untrusted role/username headers — server reads these from JWT now
+    delete axios.defaults.headers.common['x-user-role'];
+    delete axios.defaults.headers.common['x-username'];
   }, [authToken, currentUser]);
 
   const loadAdminUsers = async () => {
@@ -387,9 +386,7 @@ export default function App() {
 
   // Profile page states
   const [profileDisplayName, setProfileDisplayName] = useState('');
-  const [profileCurrentPwd, setProfileCurrentPwd] = useState('');
-  const [profileNewPwd, setProfileNewPwd] = useState('');
-  const [profileConfirmPwd, setProfileConfirmPwd] = useState('');
+  // NOTE (MEDIUM #24): profile password fields moved to local state in ProfilePage
   const [profileShowPwd, setProfileShowPwd] = useState(false);
   const [profileShowToken, setProfileShowToken] = useState(false);
   const [profileSaving, setProfileSaving] = useState(false);
@@ -445,7 +442,8 @@ export default function App() {
     saveThemeToServer(next);
   };
 
-  const handleSaveProfile = async () => {
+  // MEDIUM #24 — profile passwords are local state in ProfilePage; passed here as params
+  const handleSaveProfile = async (profileCurrentPwd = '', profileNewPwd = '', profileConfirmPwd = '') => {
     if (!currentUser) return;
     if (profileNewPwd && profileNewPwd !== profileConfirmPwd) {
       showToast('New passwords do not match', 'error');
@@ -465,9 +463,6 @@ export default function App() {
       const updated = { ...currentUser, display_name: res.data.display_name };
       localStorage.setItem('orchestrator_user', JSON.stringify(updated));
       setCurrentUser(updated);
-      setProfileCurrentPwd('');
-      setProfileNewPwd('');
-      setProfileConfirmPwd('');
       showToast('Profile updated successfully!', 'success');
     } catch (err: any) {
       showToast(err.response?.data?.error || 'Failed to save profile', 'error');
@@ -1628,10 +1623,11 @@ export default function App() {
 
           <form onSubmit={handleLoginSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div>
-              <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: 600 }}>
+              <label htmlFor="login-username" style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: 600 }}>
                 Username / Service Account
               </label>
               <input 
+                id="login-username"
                 type="text" 
                 className="form-input" 
                 placeholder="e.g. admin, dev_user, service_acc"
@@ -1643,11 +1639,12 @@ export default function App() {
             </div>
 
             <div>
-              <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: 600 }}>
+              <label htmlFor="login-password" style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: 600 }}>
                 Password
               </label>
               <div style={{ position: 'relative' }}>
                 <input 
+                  id="login-password"
                   type={showLoginPwd ? 'text' : 'password'}
                   className="form-input" 
                   placeholder="Enter your password"
@@ -1659,6 +1656,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setShowLoginPwd(v => !v)}
+                  aria-label={showLoginPwd ? 'Hide password' : 'Show password'}
                   title={showLoginPwd ? 'Hide password' : 'Show password'}
                   style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', padding: '4px' }}
                 >
@@ -1704,10 +1702,7 @@ export default function App() {
             flexDirection: 'column',
             gap: '4px'
           }}>
-            <div><strong>Identity Providers (Local / Active Directory):</strong></div>
-            <div>• admin / admin123 (Full privileges)</div>
-            <div>• service_acc / service123 (Service privileges)</div>
-            <div>• dev_user / dev123 (User DB privileges)</div>
+            <div>Contact your administrator for access credentials.</div>
           </div>
         </div>
       </div>
@@ -1747,12 +1742,7 @@ export default function App() {
     expandedExecId, setExpandedExecId,
     inspectorFlowInstance, setInspectorFlowInstance,
     currentUser, setCurrentUser, authToken, setAuthToken,
-    loginUsername, setLoginUsername, loginPassword, setLoginPassword,
-    loginError, loginLoading, showLoginPwd, setShowLoginPwd,
     profileDisplayName, setProfileDisplayName,
-    profileCurrentPwd, setProfileCurrentPwd,
-    profileNewPwd, setProfileNewPwd,
-    profileConfirmPwd, setProfileConfirmPwd,
     profileShowPwd, setProfileShowPwd,
     profileShowToken, setProfileShowToken,
     profileSaving, showNewUserPwd, setShowNewUserPwd,
@@ -1766,7 +1756,7 @@ export default function App() {
     newUserForm, setNewUserForm,
     newUserSaving, resetPwdTarget, setResetPwdTarget,
     resetPwdValue, setResetPwdValue, resetPwdSaving,
-    handleLoginSubmit, handleSaveProfile, handleThemeToggle, saveThemeToServer, savePreference,
+    handleSaveProfile, handleThemeToggle, saveThemeToServer, savePreference,
     handleAddUser, handleResetPassword, handleToggleUserStatus,
     setIsLightTheme, setAuditLogs, setAuditSort, setAuditTotal,
     fetchProjects, handleSelectProject, handleCreateProject,
@@ -1793,12 +1783,9 @@ export default function App() {
         <NavigateCapture navigateRef={navigateRef} />
         <RouterSync />
         <Routes>
-          {/* Unauthenticated */}
-          {!currentUser && <Route path="*" element={<LoginView />} />}
-
-          {/* Authenticated — all routes share AppLayout (sidebar) */}
-          {currentUser && (
-            <Route element={<AppLayout />}>
+          {/* All routes share AppLayout (sidebar) — unauthenticated users are
+              redirected to the inline login form via the early return above */}
+          <Route element={<AppLayout />}>
               <Route path={ROUTES.HOME}                element={<ProjectsPage />} />
               <Route path={ROUTES.PROFILE}             element={<ProfilePage />} />
               <Route path={ROUTES.ADMIN}               element={<AdminPage />} />
@@ -1811,67 +1798,9 @@ export default function App() {
               {/* Fallback */}
               <Route path="*" element={<Navigate to={ROUTES.HOME} replace />} />
             </Route>
-          )}
         </Routes>
       </BrowserRouter>
     </AppContext.Provider>
-  );
-}
-
-// ── Login view ─────────────────────────────────────────────────────────────────
-function LoginView() {
-  const ctx = useAppContext();
-  const {
-    isLightTheme, loginUsername, setLoginUsername, loginPassword, setLoginPassword,
-    loginError, loginLoading, showLoginPwd, setShowLoginPwd, handleLoginSubmit
-  } = ctx;
-
-  return (
-    <div className={`app-container ${isLightTheme ? 'light-theme' : ''}`} style={{
-      display: 'flex', justifyContent: 'center', alignItems: 'center',
-      background: 'var(--bg-main)', minHeight: '100vh', width: '100vw'
-    }}>
-      <div className="glass" style={{
-        width: '400px', padding: '40px', borderRadius: '24px',
-        border: '1px solid var(--border-color)', boxShadow: '0 20px 40px rgba(0,0,0,0.3)',
-        display: 'flex', flexDirection: 'column', gap: '24px'
-      }}>
-        <div style={{ textAlign: 'center' }}>
-          <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: 'var(--accent-glow)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px auto', border: '1px solid var(--accent-light)' }}>
-            <Activity size={24} color="var(--accent-light)" />
-          </div>
-          <h2 style={{ fontSize: '1.6rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '8px' }}>FlowOrchestra SSO</h2>
-          <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Sign in to manage database workflows & environments</p>
-        </div>
-        <form onSubmit={handleLoginSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div>
-            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: 600 }}>Username / Service Account</label>
-            <input type="text" className="form-input" placeholder="e.g. admin, dev_user" value={loginUsername}
-              onChange={(e) => setLoginUsername(e.target.value)} style={{ width: '100%', height: '40px' }} required />
-          </div>
-          <div>
-            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: 600 }}>Password</label>
-            <div style={{ position: 'relative' }}>
-              <input type={showLoginPwd ? 'text' : 'password'} className="form-input" placeholder="Enter your password"
-                value={loginPassword} onChange={(e) => setLoginPassword(e.target.value)}
-                style={{ width: '100%', height: '40px', paddingRight: '44px' }} required />
-              <button type="button" onClick={() => setShowLoginPwd((v: any) => !v)}
-                style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', padding: '4px' }}>
-                {showLoginPwd ? <EyeOff size={15} /> : <Eye size={15} />}
-              </button>
-            </div>
-          </div>
-          {loginError && (
-            <div style={{ background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.3)', color: 'var(--danger)', padding: '10px 14px', borderRadius: '8px', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <AlertCircle size={16} /><span>{loginError}</span>
-            </div>
-          )}
-          <button type="submit" className="btn btn-primary" style={{ width: '100%', height: '42px', justifyContent: 'center', fontWeight: 600, fontSize: '0.9rem', marginTop: '8px' }} disabled={loginLoading}>
-            {loginLoading ? 'Authenticating...' : 'Sign In'}
-          </button>
-        </form>
-      </div>
-    </div>
   );
 }
 

@@ -15,6 +15,12 @@ import { NodeConfigurator } from '../components/NodeConfigurator';
 export function ProfilePage() {
   const ctx = useAppContext();
   const navigate = useNavigate();
+
+  // MEDIUM #24 — profile password fields are local state, never in global context
+  const [profileCurrentPwd, setProfileCurrentPwd] = React.useState('');
+  const [profileNewPwd, setProfileNewPwd] = React.useState('');
+  const [profileConfirmPwd, setProfileConfirmPwd] = React.useState('');
+
   const {
     page, setPage, activeProject, setActiveProject, activeWorkflow, setActiveWorkflow,
     activeRunId, projects, setProjects, workflows, setWorkflows, runs, nodeExecutions,
@@ -38,10 +44,8 @@ export function ProfilePage() {
     nodeTypes, inspectorRun, selectedInspectorNode, setSelectedInspectorNode,
     inspectorViewMode, setInspectorViewMode, expandedExecId, setExpandedExecId,
     inspectorFlowInstance, setInspectorFlowInstance, currentUser, setCurrentUser,
-    authToken, setAuthToken, loginUsername, setLoginUsername, loginPassword,
-    setLoginPassword, loginError, loginLoading, showLoginPwd, setShowLoginPwd,
-    profileDisplayName, setProfileDisplayName, profileCurrentPwd, setProfileCurrentPwd,
-    profileNewPwd, setProfileNewPwd, profileConfirmPwd, setProfileConfirmPwd,
+    authToken, setAuthToken,
+    profileDisplayName, setProfileDisplayName,
     profileShowPwd, setProfileShowPwd, profileShowToken, setProfileShowToken,
     profileSaving, showNewUserPwd, setShowNewUserPwd, showResetPwd, setShowResetPwd,
     isLightTheme, setIsLightTheme, sidebarCollapsed, setSidebarCollapsed, saveThemeToServer,
@@ -49,7 +53,7 @@ export function ProfilePage() {
     adminActiveTab, setAdminActiveTab, adminUserSearch, setAdminUserSearch,
     adminUserSort, setAdminUserSort, newUserForm, setNewUserForm,
     newUserSaving, resetPwdTarget, setResetPwdTarget, resetPwdValue, setResetPwdValue,
-    resetPwdSaving, handleLoginSubmit, handleSaveProfile, handleThemeToggle, savePreference,
+    resetPwdSaving, handleSaveProfile, handleThemeToggle, savePreference,
     handleAddUser, handleResetPassword, handleToggleUserStatus, fetchProjects,
     handleSelectProject, handleCreateProject, handleToggleActiveProject, handleEditProjectClick,
     handleDeleteProject, fetchWorkflows, handleSelectWorkflow, handleViewWorkflowHistory,
@@ -95,8 +99,9 @@ export function ProfilePage() {
           <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '4px' }}>Cannot be changed</div>
         </div>
         <div>
-          <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '7px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Display Name</label>
+          <label htmlFor="profile-display-name" style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '7px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Display Name</label>
           <input
+            id="profile-display-name"
             className="form-input"
             placeholder={currentUser.username}
             value={profileDisplayName}
@@ -193,37 +198,37 @@ export function ProfilePage() {
       <div style={{ padding: '24px' }}>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '16px' }}>
           <div>
-            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '7px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Current Password</label>
+            <label htmlFor="profile-current-pwd" style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '7px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Current Password</label>
             <div style={{ position: 'relative' }}>
-              <input className="form-input" type={profileShowPwd ? 'text' : 'password'} placeholder="Enter current password"
+              <input id="profile-current-pwd" className="form-input" type={profileShowPwd ? 'text' : 'password'} placeholder="Enter current password"
                 value={profileCurrentPwd} onChange={e => setProfileCurrentPwd(e.target.value)}
                 autoComplete="current-password" style={{ fontSize: '0.88rem', paddingRight: '44px' }} />
-              <button type="button" onClick={() => setProfileShowPwd(v => !v)} title={profileShowPwd ? 'Hide' : 'Show'}
+              <button type="button" onClick={() => setProfileShowPwd(v => !v)} aria-label={profileShowPwd ? 'Hide password' : 'Show password'} title={profileShowPwd ? 'Hide' : 'Show'}
                 style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', padding: '4px' }}>
                 {profileShowPwd ? <EyeOff size={14} /> : <Eye size={14} />}
               </button>
             </div>
           </div>
           <div>
-            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '7px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>New Password</label>
+            <label htmlFor="profile-new-pwd" style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '7px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>New Password</label>
             <div style={{ position: 'relative' }}>
-              <input className="form-input" type={profileShowPwd ? 'text' : 'password'} placeholder="Min. 6 characters"
+              <input id="profile-new-pwd" className="form-input" type={profileShowPwd ? 'text' : 'password'} placeholder="Min. 6 characters"
                 value={profileNewPwd} onChange={e => setProfileNewPwd(e.target.value)}
                 autoComplete="new-password" style={{ fontSize: '0.88rem', paddingRight: '44px' }} />
-              <button type="button" onClick={() => setProfileShowPwd(v => !v)} title={profileShowPwd ? 'Hide' : 'Show'}
+              <button type="button" onClick={() => setProfileShowPwd(v => !v)} aria-label={profileShowPwd ? 'Hide password' : 'Show password'} title={profileShowPwd ? 'Hide' : 'Show'}
                 style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', padding: '4px' }}>
                 {profileShowPwd ? <EyeOff size={14} /> : <Eye size={14} />}
               </button>
             </div>
           </div>
           <div>
-            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '7px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Confirm Password</label>
+            <label htmlFor="profile-confirm-pwd" style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '7px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Confirm Password</label>
             <div style={{ position: 'relative' }}>
-              <input className="form-input" type={profileShowPwd ? 'text' : 'password'} placeholder="Re-enter new password"
+              <input id="profile-confirm-pwd" className="form-input" type={profileShowPwd ? 'text' : 'password'} placeholder="Re-enter new password"
                 value={profileConfirmPwd} onChange={e => setProfileConfirmPwd(e.target.value)}
                 autoComplete="new-password"
                 style={{ fontSize: '0.88rem', paddingRight: '44px', borderColor: profileNewPwd && profileConfirmPwd && profileNewPwd !== profileConfirmPwd ? '#ef4444' : undefined }} />
-              <button type="button" onClick={() => setProfileShowPwd(v => !v)} title={profileShowPwd ? 'Hide' : 'Show'}
+              <button type="button" onClick={() => setProfileShowPwd(v => !v)} aria-label={profileShowPwd ? 'Hide password' : 'Show password'} title={profileShowPwd ? 'Hide' : 'Show'}
                 style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', padding: '4px' }}>
                 {profileShowPwd ? <EyeOff size={14} /> : <Eye size={14} />}
               </button>
@@ -248,7 +253,12 @@ export function ProfilePage() {
           <button className="btn btn-secondary" onClick={() => navigate(buildRoute.home())} style={{ fontSize: '0.85rem' }}>
         Discard Changes
       </button>
-      <button className="btn btn-primary" onClick={handleSaveProfile} disabled={profileSaving}
+      <button className="btn btn-primary" onClick={() => {
+          handleSaveProfile(profileCurrentPwd, profileNewPwd, profileConfirmPwd);
+          setProfileCurrentPwd('');
+          setProfileNewPwd('');
+          setProfileConfirmPwd('');
+        }} disabled={profileSaving}
         style={{ minWidth: '150px', fontSize: '0.85rem', background: 'linear-gradient(135deg, #6366f1, #a855f7)', border: 'none', boxShadow: '0 4px 14px rgba(99,102,241,0.4)' }}>
         {profileSaving
           ? <><RefreshCw size={14} style={{ animation: 'spin 1s linear infinite' }} /> Saving...</>
