@@ -195,7 +195,7 @@ export default function App() {
     // HIGH #7 — Send credentials (httpOnly cookies) with every request
     axios.defaults.withCredentials = true;
 
-    // Keep Authorization header for backwards-compat with existing API clients
+    // Keep Authorization header as fallback when cookie is absent (e.g. expired)
     if (authToken) {
       axios.defaults.headers.common['Authorization'] = `Bearer ${authToken}`;
     } else {
@@ -204,6 +204,22 @@ export default function App() {
     // Remove untrusted role/username headers — server reads these from JWT now
     delete axios.defaults.headers.common['x-user-role'];
     delete axios.defaults.headers.common['x-username'];
+
+    // Global 401 interceptor — log out when session expires
+    const interceptorId = axios.interceptors.response.use(
+      res => res,
+      err => {
+        if (err.response?.status === 401 && currentUser) {
+          // Session expired or cookie cleared — force re-login
+          localStorage.removeItem('orchestrator_user');
+          localStorage.removeItem('orchestrator_token');
+          setCurrentUser(null);
+          setAuthToken(null);
+        }
+        return Promise.reject(err);
+      }
+    );
+    return () => axios.interceptors.response.eject(interceptorId);
   }, [authToken, currentUser]);
 
   const loadAdminUsers = async () => {
@@ -1437,7 +1453,8 @@ export default function App() {
       return;
     }
     try {
-      const headers = currentUser?.sso_token ? { Authorization: `Bearer ${currentUser.sso_token}` } : undefined;
+      // Pass SSO token in a dedicated header so the JWT Authorization header isn't overwritten
+      const headers = currentUser?.sso_token ? { 'X-SSO-Token': currentUser.sso_token } : undefined;
       const res = await axios.post(`/api/workflows/${w.id}/trigger`, {}, { headers });
       showToast(`"${w.name}" triggered successfully!`, 'success');
       setActiveWorkflow(w);
@@ -1450,7 +1467,7 @@ export default function App() {
   const executeRunFlow = async () => {
     if (!activeWorkflow) return;
     try {
-      const headers = currentUser?.sso_token ? { Authorization: `Bearer ${currentUser.sso_token}` } : undefined;
+      const headers = currentUser?.sso_token ? { 'X-SSO-Token': currentUser.sso_token } : undefined;
       const res = await axios.post(`/api/workflows/${activeWorkflow.id}/trigger`, {}, { headers });
       showToast('Manual execution triggered successfully!', 'success');
       handleViewRunInspector(res.data.runId);
