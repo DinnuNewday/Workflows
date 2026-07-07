@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { 
   ReactFlow, 
   MiniMap, 
@@ -62,7 +62,8 @@ export default function App() {
   const [confirmDialog, setConfirmDialog] = useState<{ 
     isOpen: boolean; 
     title: string; 
-    message: string; 
+    message: string;
+    warning?: string;
     onConfirm: () => void; 
     confirmText?: string;
     cancelText?: string;
@@ -76,11 +77,12 @@ export default function App() {
     }, 4000);
   }, []);
 
-  const triggerConfirm = useCallback((title: string, message: string, onConfirm: () => void, confirmText = 'Confirm', cancelText = 'Cancel') => {
+  const triggerConfirm = useCallback((title: string, message: string, onConfirm: () => void, confirmText = 'Confirm', cancelText = 'Cancel', warning?: string) => {
     setConfirmDialog({
       isOpen: true,
       title,
       message,
+      warning,
       onConfirm,
       confirmText,
       cancelText
@@ -756,11 +758,14 @@ export default function App() {
       setActiveWorkflow(freshWorkflow);
       
       // Clean any execState from the loaded workflow nodes to ensure they render blank/clean
+      const locked = !!freshWorkflow.trigger_config?.isLocked;
       const cleanNodes = (freshWorkflow.nodes || []).map((node: any) => ({
         ...node,
         data: {
           ...node.data,
-          execState: undefined
+          execState: undefined,
+          onDelete: stableDeleteNode,
+          isLocked: locked
         }
       }));
       
@@ -772,7 +777,6 @@ export default function App() {
       setPage('editor');
 
       // Restore lock state
-      const locked = !!freshWorkflow.trigger_config?.isLocked;
       setIsLocked(locked);
 
       // Always fitView with constrained zoom — never restore saved viewport
@@ -1127,19 +1131,59 @@ export default function App() {
   }, [setEdges, nodes, edges, takeHistorySnapshot]);
 
   const deleteNode = useCallback((nodeId: string) => {
+    // Downstream nodes (this node is the source)
+    const outgoingEdges = edges.filter(e => e.source === nodeId);
+    const childNodeIds = new Set(outgoingEdges.map(e => e.target));
+    const childNodes = nodes.filter(n => childNodeIds.has(n.id));
+
+    // Nodes that will become fully orphaned (no remaining incoming edges)
+    const orphanedNodes = childNodes.filter(child => {
+      const otherIncoming = edges.filter(e => e.target === child.id && e.source !== nodeId);
+      return otherIncoming.length === 0;
+    });
+
+    // Build warning string
+    const warningParts: string[] = [];
+    if (childNodes.length > 0) {
+      const names = childNodes.map(n => `"${n.data?.label || n.id}"`).join(', ');
+      warningParts.push(`⚠️ ${childNodes.length} downstream step${childNodes.length > 1 ? 's' : ''} will lose their incoming connection: ${names}.`);
+    }
+    if (orphanedNodes.length > 0) {
+      const names = orphanedNodes.map(n => `"${n.data?.label || n.id}"`).join(', ');
+      warningParts.push(`🔗 ${orphanedNodes.length} step${orphanedNodes.length > 1 ? 's' : ''} will become orphaned (no incoming edges): ${names}.`);
+    }
+    const warning = warningParts.length > 0 ? warningParts.join('\n') : undefined;
+
     triggerConfirm(
       'Delete Step',
-      'Are you sure you want to delete this step?',
+      'This action cannot be undone. All edges connected to this step will also be removed.',
       () => {
         takeHistorySnapshot(nodes, edges);
         setNodes((nds) => nds.filter((n) => n.id !== nodeId));
         setEdges((eds) => eds.filter((e) => e.source !== nodeId && e.target !== nodeId));
         setSelectedNode(null);
         setIsDirty(true);
-        showToast('Step deleted successfully.', 'success');
-      }
+        showToast('Step deleted.', 'success');
+      },
+      'Delete Step',
+      'Cancel',
+      warning
     );
   }, [setNodes, setEdges, setSelectedNode, triggerConfirm, showToast, nodes, edges, takeHistorySnapshot]);
+
+  // Stable ref wrapper so CustomNode can call deleteNode without stale closure
+  const deleteNodeRef = useRef(deleteNode);
+  useEffect(() => { deleteNodeRef.current = deleteNode; }, [deleteNode]);
+  const stableDeleteNode = useCallback((id: string) => deleteNodeRef.current(id), []);
+
+  // Sync onDelete + isLocked into all node data whenever they change
+  useEffect(() => {
+    setNodes(nds => nds.map(n => ({
+      ...n,
+      data: { ...n.data, onDelete: stableDeleteNode, isLocked }
+    })));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLocked, stableDeleteNode]);
 
   const onEdgeClick = useCallback((_: any, edge: any) => {
     triggerConfirm(
@@ -1197,7 +1241,9 @@ export default function App() {
         alias: id,
         type: nodeType, 
         config,
-        handleDirection: 'vertical'
+        handleDirection: 'vertical',
+        onDelete: stableDeleteNode,
+        isLocked
       },
       style: { width: 170, height: 100 }
     };
@@ -1266,7 +1312,9 @@ export default function App() {
           alias: id,
           type, 
           config,
-          handleDirection: 'vertical'
+          handleDirection: 'vertical',
+          onDelete: stableDeleteNode,
+          isLocked
         },
         style: { width: 170, height: 100 }
       };
@@ -5250,9 +5298,12 @@ export default function App() {
       {/* Custom Confirmation Modal */}
       {confirmDialog && confirmDialog.isOpen && (
         <div className="modal-overlay" style={{ zIndex: 1500 }}>
-          <div className="modal-content glass" style={{ maxWidth: '360px', padding: '20px' }}>
+          <div className="modal-content glass" style={{ maxWidth: '420px', padding: '20px' }}>
             <div className="modal-header" style={{ marginBottom: '12px' }}>
-              <h2 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-main)' }}>{confirmDialog.title}</h2>
+              <h2 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <AlertCircle size={16} color="var(--danger)" style={{ flexShrink: 0 }} />
+                {confirmDialog.title}
+              </h2>
               <button 
                 onClick={() => setConfirmDialog(null)}
                 style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
@@ -5260,9 +5311,25 @@ export default function App() {
                 <X size={18} />
               </button>
             </div>
-            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: '1.5', marginBottom: '20px' }}>
+            <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', lineHeight: '1.5', marginBottom: confirmDialog.warning ? '12px' : '20px' }}>
               {confirmDialog.message}
             </div>
+            {confirmDialog.warning && (
+              <div style={{
+                background: 'rgba(245,158,11,0.08)',
+                border: '1px solid rgba(245,158,11,0.3)',
+                borderRadius: '7px',
+                padding: '10px 12px',
+                marginBottom: '20px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '6px',
+              }}>
+                {confirmDialog.warning.split('\n').map((line, i) => (
+                  <div key={i} style={{ fontSize: '0.78rem', color: 'var(--warning)', lineHeight: '1.45' }}>{line}</div>
+                ))}
+              </div>
+            )}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
               <button 
                 type="button" 
