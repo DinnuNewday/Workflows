@@ -30,18 +30,23 @@ export function WorkflowsPage() {
     expanded: boolean;
   } | null>(null);
   const [terminalHeight, setTerminalHeight] = React.useState(380);
+  const [isDragging, setIsDragging] = React.useState(false);
   const dragRef = React.useRef<{ startY: number; startH: number } | null>(null);
 
   const onDragHandleMouseDown = (e: React.MouseEvent) => {
     e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(true);
     dragRef.current = { startY: e.clientY, startH: terminalHeight };
     const onMove = (ev: MouseEvent) => {
       if (!dragRef.current) return;
+      // Drag UP (negative clientY delta) → expand; drag DOWN → shrink
       const delta = dragRef.current.startY - ev.clientY;
       setTerminalHeight(Math.max(120, Math.min(window.innerHeight - 80, dragRef.current.startH + delta)));
     };
     const onUp = () => {
       dragRef.current = null;
+      setIsDragging(false);
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
@@ -597,19 +602,29 @@ export function WorkflowsPage() {
       boxShadow: '0 -8px 32px rgba(0,0,0,0.5)', zIndex: 100,
       display: 'flex', flexDirection: 'column',
       height: inlineRun.expanded ? `${terminalHeight}px` : '40px',
-      transition: 'height 0.15s ease, left 0.2s',
+      // Disable transition while dragging so resize is immediate
+      transition: isDragging ? 'left 0.2s' : 'height 0.15s ease, left 0.2s',
+      userSelect: isDragging ? 'none' : undefined,
     }}>
-      {/* Drag-to-resize handle (only when expanded) */}
+      {/* Drag-to-resize handle — 12px tall, visible grip dots */}
       {inlineRun.expanded && (
         <div
           onMouseDown={onDragHandleMouseDown}
           style={{
-            position: 'absolute', top: 0, left: 0, right: 0, height: '4px',
-            cursor: 'ns-resize', zIndex: 1,
-            background: 'transparent',
+            position: 'absolute', top: 0, left: 0, right: 0, height: '12px',
+            cursor: 'ns-resize', zIndex: 10,
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            background: isDragging ? 'rgba(99,102,241,0.15)' : 'transparent',
           }}
-          title="Drag to resize"
-        />
+          title="Drag up to expand · drag down to shrink"
+        >
+          {/* Grip dots — always visible */}
+          <div style={{ display: 'flex', gap: '3px', pointerEvents: 'none' }}>
+            {[0,1,2,3,4].map(i => (
+              <div key={i} style={{ width: '3px', height: '3px', borderRadius: '50%', background: isDragging ? '#6366f1' : '#30363d' }} />
+            ))}
+          </div>
+        </div>
       )}
       {/* Title bar */}
       <div style={{
