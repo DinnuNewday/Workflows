@@ -154,7 +154,7 @@ router.get('/workflow/:workflowId', async (req, res) => {
 
     // Runs query
     const runsQuery = `
-      SELECT r.*, w.name as workflow_name
+      SELECT r.*, w.name as workflow_name, w.project_id, w.project_id
       FROM workflow_runs r
       JOIN workflows w ON r.workflow_id = w.id
       ${whereClause}

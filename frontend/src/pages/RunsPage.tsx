@@ -243,7 +243,15 @@ export function RunsPage() {
                   const duration = completed ? ((completed.getTime() - started.getTime()) / 1000).toFixed(2) + 's' : 'Running...';
                   const isRerun = run.trigger_data?._rerunOf;
                   return (
-                    <tr key={run.id} onClick={() => handleViewRunInspector(run.id)} style={{ cursor: 'pointer' }}>
+                    <tr key={run.id} onClick={() => {
+                      // Use run.project_id when available (global runs view has no activeProject)
+                      if (run.project_id) {
+                        navigate(buildRoute.inspector(run.project_id, run.id));
+                        fetchRunDetails(run.id, true);
+                      } else {
+                        handleViewRunInspector(run.id);
+                      }
+                    }} style={{ cursor: 'pointer' }}>
                       <td style={{ paddingLeft: '12px' }} onClick={(e) => e.stopPropagation()}>
                         <input
                           type="checkbox"
