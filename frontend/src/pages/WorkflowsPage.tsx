@@ -29,6 +29,25 @@ export function WorkflowsPage() {
     errorMessage?: string;
     expanded: boolean;
   } | null>(null);
+  const [terminalHeight, setTerminalHeight] = React.useState(380);
+  const dragRef = React.useRef<{ startY: number; startH: number } | null>(null);
+
+  const onDragHandleMouseDown = (e: React.MouseEvent) => {
+    e.preventDefault();
+    dragRef.current = { startY: e.clientY, startH: terminalHeight };
+    const onMove = (ev: MouseEvent) => {
+      if (!dragRef.current) return;
+      const delta = dragRef.current.startY - ev.clientY;
+      setTerminalHeight(Math.max(120, Math.min(window.innerHeight - 80, dragRef.current.startH + delta)));
+    };
+    const onUp = () => {
+      dragRef.current = null;
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
   const pollRef = React.useRef<any>(null);
   const terminalRef = React.useRef<HTMLDivElement>(null);
 
@@ -577,9 +596,21 @@ export function WorkflowsPage() {
       background: '#0d1117', borderTop: '2px solid #30363d',
       boxShadow: '0 -8px 32px rgba(0,0,0,0.5)', zIndex: 100,
       display: 'flex', flexDirection: 'column',
-      height: inlineRun.expanded ? '340px' : '40px',
-      transition: 'height 0.2s ease, left 0.2s',
+      height: inlineRun.expanded ? `${terminalHeight}px` : '40px',
+      transition: 'height 0.15s ease, left 0.2s',
     }}>
+      {/* Drag-to-resize handle (only when expanded) */}
+      {inlineRun.expanded && (
+        <div
+          onMouseDown={onDragHandleMouseDown}
+          style={{
+            position: 'absolute', top: 0, left: 0, right: 0, height: '4px',
+            cursor: 'ns-resize', zIndex: 1,
+            background: 'transparent',
+          }}
+          title="Drag to resize"
+        />
+      )}
       {/* Title bar */}
       <div style={{
         display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0,
@@ -697,23 +728,52 @@ export function WorkflowsPage() {
               ? new Date(step.completed_at).getTime() - new Date(step.started_at).getTime()
               : null;
             const logs: string[] = step.logs ? step.logs.split('\n').filter(Boolean) : [];
-            const output = step.output_data;
+            const output   = step.output_data;
+            const inputMeta = step.input_data?.node_config?.config;   // resolved config (url, method, body…)
 
             return (
-              <div key={step.id || i} style={{ marginBottom: '10px' }}>
+              <div key={step.id || i} style={{ marginBottom: '12px' }}>
                 {/* Step header */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '2px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '3px' }}>
                   <span style={{ color: step.status === 'completed' ? '#3fb950' : step.status === 'failed' ? '#f85149' : '#79c0ff' }}>
                     {step.status === 'completed' ? '✓' : step.status === 'failed' ? '✗' : '›'}
                   </span>
                   <span style={{ color: '#e6edf3', fontWeight: 600 }}>[{step.node_name || step.node_id}]</span>
-                  <span style={{ color: '#6e7681' }}>({step.node_type})</span>
+                  <span style={{ color: '#6e7681' }}>type: {step.node_type}</span>
                   {stepMs !== null && (
                     <span style={{ color: '#6e7681', marginLeft: 'auto' }}>
                       {stepMs < 1000 ? `${stepMs}ms` : `${(stepMs/1000).toFixed(2)}s`}
                     </span>
                   )}
                 </div>
+
+                {/* For API/auth nodes: show resolved request details */}
+                {inputMeta && (step.node_type === 'api' || step.node_type === 'auth') && (
+                  <div style={{ paddingLeft: '20px', marginBottom: '4px' }}>
+                    <div style={{ color: '#6e7681', fontSize: '0.7rem', marginBottom: '2px' }}>request:</div>
+                    <div style={{ padding: '6px 10px', background: '#161b22', border: '1px solid #21262d', borderRadius: '4px', fontSize: '0.72rem' }}>
+                      <div>
+                        <span style={{ color: '#79c0ff' }}>{(inputMeta.method || 'GET').toUpperCase()}</span>
+                        <span style={{ color: '#c9d1d9', marginLeft: '8px', wordBreak: 'break-all' }}>{inputMeta.url || '—'}</span>
+                      </div>
+                      {inputMeta.headers && Object.keys(inputMeta.headers).length > 0 && (
+                        <div style={{ marginTop: '4px', color: '#6e7681' }}>
+                          {Object.entries(inputMeta.headers as Record<string, string>).map(([k, v]) => (
+                            <div key={k}><span style={{ color: '#a5d6ff' }}>{k}</span>: <span style={{ color: '#ffa657' }}>{String(v).length > 80 ? String(v).slice(0, 80) + '…' : String(v)}</span></div>
+                          ))}
+                        </div>
+                      )}
+                      {inputMeta.body && (
+                        <div style={{ marginTop: '4px' }}>
+                          <span style={{ color: '#6e7681' }}>body: </span>
+                          <pre style={{ margin: 0, display: 'inline', color: '#c9d1d9', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                            {typeof inputMeta.body === 'string' ? inputMeta.body : JSON.stringify(inputMeta.body, null, 2)}
+                          </pre>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 {/* Execution logs */}
                 {logs.map((line, li) => (
@@ -728,15 +788,24 @@ export function WorkflowsPage() {
                   </div>
                 ))}
 
-                {/* Full output JSON */}
-                {output && (
+                {/* Full output */}
+                {output !== null && output !== undefined && (
                   <div style={{ paddingLeft: '20px', marginTop: '4px' }}>
+                    {/* For API nodes: show status code prominently */}
+                    {(step.node_type === 'api' || step.node_type === 'auth') && output?.status !== undefined && (
+                      <div style={{ marginBottom: '4px' }}>
+                        <span style={{ color: '#6e7681' }}>response: </span>
+                        <span style={{ color: output.status >= 200 && output.status < 300 ? '#3fb950' : '#f85149', fontWeight: 600 }}>
+                          HTTP {output.status}
+                        </span>
+                      </div>
+                    )}
                     <div style={{ color: '#6e7681', fontSize: '0.7rem', marginBottom: '2px' }}>output:</div>
                     <pre style={{
                       margin: 0, padding: '8px 10px', background: '#161b22',
                       border: '1px solid #21262d', borderRadius: '4px',
                       color: '#c9d1d9', fontSize: '0.72rem', overflowX: 'auto',
-                      whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxHeight: '160px', overflowY: 'auto',
+                      whiteSpace: 'pre-wrap', wordBreak: 'break-word',
                     }}>
                       {JSON.stringify(output, null, 2)}
                     </pre>
@@ -745,7 +814,7 @@ export function WorkflowsPage() {
 
                 {/* Step error */}
                 {step.error_message && (
-                  <div style={{ paddingLeft: '20px', color: '#f85149', marginTop: '2px' }}>
+                  <div style={{ paddingLeft: '20px', color: '#f85149', marginTop: '4px' }}>
                     <span style={{ color: '#6e7681' }}>error: </span>{step.error_message}
                   </div>
                 )}
@@ -769,9 +838,6 @@ export function WorkflowsPage() {
     </div>
   )}
 
-  <style>{`
-    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-  `}</style>
 </>
   );
 }

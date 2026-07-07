@@ -1878,6 +1878,16 @@ function WorkflowsPageWrapper() {
     }
   }, [projectId, ctx.projects]);
 
+  // Don't render the page until the project is resolved (prevents activeProject.name crash on reload)
+  if (!ctx.activeProject || ctx.activeProject.id !== projectId) {
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-muted)', gap: '10px', fontSize: '0.85rem' }}>
+        <div style={{ width: '16px', height: '16px', border: '2px solid var(--accent)', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
+        Loading project…
+      </div>
+    );
+  }
+
   return <WorkflowsPage />;
 }
 
