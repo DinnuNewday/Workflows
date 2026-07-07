@@ -13,7 +13,7 @@ import axios from 'axios';
 import { 
   Folder, Plus, Trash2, ArrowLeft, Send, Database, GitBranch, RefreshCw, 
   Key, Settings, Play, History, Activity, AlertCircle, CheckCircle, Copy, Terminal, Save, Undo, Redo, Clock,
-  Sun, Moon, ChevronLeft, ChevronRight, RotateCcw, ShieldAlert, Lock, Unlock
+  Sun, Moon, ChevronLeft, ChevronRight, RotateCcw, ShieldAlert, Lock, Unlock, Square, Eye, EyeOff
 } from 'lucide-react';
 import { CustomNode } from './components/CustomNode';
 import { NodeConfigurator } from './components/NodeConfigurator';
@@ -23,7 +23,7 @@ const nodeTypes = {
   customNode: CustomNode
 };
 
-type Page = 'projects' | 'workflows' | 'editor' | 'runs' | 'inspector' | 'workflow_settings';
+type Page = 'projects' | 'workflows' | 'editor' | 'runs' | 'inspector' | 'workflow_settings' | 'profile' | 'admin';
 
 export default function App() {
   // Navigation State
@@ -39,6 +39,20 @@ export default function App() {
   const [nodeExecutions, setNodeExecutions] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [showAuditLog, setShowAuditLog] = useState(false);
+
+  // Pagination & Search States
+  const [runsTotal, setRunsTotal] = useState(0);
+  const [runsPage, setRunsPage] = useState(1);
+  const [runsLimit, setRunsLimit] = useState(50);
+  const [debouncedRunSearch, setDebouncedRunSearch] = useState('');
+
+  const [auditTotal, setAuditTotal] = useState(0);
+  const [auditPage, setAuditPage] = useState(1);
+  const [auditLimit, setAuditLimit] = useState(50);
+  const [auditSearch, setAuditSearch] = useState('');
+  const [debouncedAuditSearch, setDebouncedAuditSearch] = useState('');
+  const [auditSort, setAuditSort] = useState('deleted-desc');
+  const [projectSort, setProjectSort] = useState('name-asc');
 
   // Toast Stack State
   const [toasts, setToasts] = useState<{ id: string; message: string; type: 'success' | 'error' | 'info' }[]>([]);
@@ -135,6 +149,118 @@ export default function App() {
   const [inspectorViewMode, setInspectorViewMode] = useState<'canvas' | 'table'>('canvas');
   const [expandedExecId, setExpandedExecId] = useState<string | null>(null);
 
+  // Authentication States
+  const [currentUser, setCurrentUser] = useState<any>(() => {
+    const saved = localStorage.getItem('orchestrator_user');
+    return saved ? JSON.parse(saved) : null;
+  });
+  const [authToken, setAuthToken] = useState<string | null>(() => {
+    return localStorage.getItem('orchestrator_token') || null;
+  });
+  const [loginUsername, setLoginUsername] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [loginLoading, setLoginLoading] = useState(false);
+  const [showLoginPwd, setShowLoginPwd] = useState(false);
+
+  useEffect(() => {
+    if (authToken) {
+      axios.defaults.headers.common['Authorization'] = `Bearer ${authToken}`;
+    } else {
+      delete axios.defaults.headers.common['Authorization'];
+    }
+    if (currentUser?.role) {
+      axios.defaults.headers.common['x-user-role'] = currentUser.role;
+    } else {
+      delete axios.defaults.headers.common['x-user-role'];
+    }
+    if (currentUser?.username) {
+      axios.defaults.headers.common['x-username'] = currentUser.username;
+    } else {
+      delete axios.defaults.headers.common['x-username'];
+    }
+  }, [authToken, currentUser]);
+
+  const loadAdminUsers = async () => {
+    setAdminUsersLoading(true);
+    try {
+      const res = await axios.get('/api/auth/users');
+      setAdminUsers(res.data);
+    } catch (e) {
+      console.warn('Could not load users', e);
+    } finally {
+      setAdminUsersLoading(false);
+    }
+  };
+
+  const handleToggleUserStatus = async (user: any) => {
+    try {
+      await axios.put(`/api/auth/users/${user.id}/status`, { active: !user.active });
+      setAdminUsers(prev => prev.map(u => u.id === user.id ? { ...u, active: !user.active } : u));
+      showToast(`${user.username} has been ${user.active ? 'deactivated' : 'activated'}`, 'success');
+    } catch (err: any) {
+      showToast(err.response?.data?.error || 'Failed to update user status', 'error');
+    }
+  };
+
+  const handleAddUser = async () => {
+    if (!newUserForm.username || !newUserForm.password) {
+      showToast('Username and password are required', 'error'); return;
+    }
+    setNewUserSaving(true);
+    try {
+      const res = await axios.post('/api/auth/users', newUserForm);
+      setAdminUsers(prev => [...prev, { ...res.data, display_name: newUserForm.display_name || newUserForm.username }]);
+      setShowAddUserModal(false);
+      setNewUserForm({ username: '', password: '', role: 'user', display_name: '', sso_token: '' });
+      showToast(`User "${res.data.username}" created successfully`, 'success');
+    } catch (err: any) {
+      showToast(err.response?.data?.error || 'Failed to create user', 'error');
+    } finally {
+      setNewUserSaving(false);
+    }
+  };
+
+  const handleResetPassword = async () => {
+    if (!resetPwdValue || resetPwdValue.length < 6) {
+      showToast('Password must be at least 6 characters', 'error'); return;
+    }
+    setResetPwdSaving(true);
+    try {
+      await axios.put(`/api/auth/users/${resetPwdTarget.id}/reset-password`, { new_password: resetPwdValue });
+      setResetPwdTarget(null);
+      setResetPwdValue('');
+      showToast(`Password reset for "${resetPwdTarget.username}"`, 'success');
+    } catch (err: any) {
+      showToast(err.response?.data?.error || 'Failed to reset password', 'error');
+    } finally {
+      setResetPwdSaving(false);
+    }
+  };
+
+  const handleLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError('');
+    setLoginLoading(true);
+    try {
+      const res = await axios.post('/api/auth/login', {
+        username: loginUsername,
+        password: loginPassword
+      });
+      const { token, user } = res.data;
+      localStorage.setItem('orchestrator_token', token);
+      localStorage.setItem('orchestrator_user', JSON.stringify(user));
+      setCurrentUser(user);
+      setAuthToken(token);
+      showToast(`Welcome back, ${user.username}!`, 'success');
+    } catch (err: any) {
+      console.error(err);
+      setLoginError(err.response?.data?.error || 'Invalid credentials or connection error');
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
   // Undo / Redo History States
   const [pastStates, setPastStates] = useState<{ nodes: any[]; edges: any[] }[]>([]);
   const [futureStates, setFutureStates] = useState<{ nodes: any[]; edges: any[] }[]>([]);
@@ -219,7 +345,101 @@ export default function App() {
 
   // Sidebar collapse & Light theme states
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
-  const [isLightTheme, setIsLightTheme] = useState<boolean>(false);
+  const [isLightTheme, setIsLightTheme] = useState<boolean>(() => {
+    const saved = localStorage.getItem('orchestrator_user');
+    if (saved) {
+      try { return JSON.parse(saved).theme === 'light'; } catch { return false; }
+    }
+    return false;
+  });
+
+  // Profile page states
+  const [profileDisplayName, setProfileDisplayName] = useState('');
+  const [profileCurrentPwd, setProfileCurrentPwd] = useState('');
+  const [profileNewPwd, setProfileNewPwd] = useState('');
+  const [profileConfirmPwd, setProfileConfirmPwd] = useState('');
+  const [profileShowPwd, setProfileShowPwd] = useState(false);
+  const [profileShowToken, setProfileShowToken] = useState(false);
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [showNewUserPwd, setShowNewUserPwd] = useState(false);
+  const [showResetPwd, setShowResetPwd] = useState(false);
+
+  // Admin user management states
+  const [adminUsers, setAdminUsers] = useState<any[]>([]);
+  const [adminUsersLoading, setAdminUsersLoading] = useState(false);
+  const [showAddUserModal, setShowAddUserModal] = useState(false);
+  const [adminActiveTab, setAdminActiveTab] = useState<'users'>('users');
+  const [adminUserSearch, setAdminUserSearch] = useState('');
+  const [adminUserSort, setAdminUserSort] = useState<'username-asc' | 'username-desc' | 'role-asc' | 'role-desc' | 'created-desc' | 'created-asc' | 'status-asc' | 'status-desc'>('username-asc');
+  const [newUserForm, setNewUserForm] = useState({ username: '', password: '', role: 'user', display_name: '', sso_token: '' });
+  const [newUserSaving, setNewUserSaving] = useState(false);
+  const [resetPwdTarget, setResetPwdTarget] = useState<any>(null);
+  const [resetPwdValue, setResetPwdValue] = useState('');
+  const [resetPwdSaving, setResetPwdSaving] = useState(false);
+
+  const saveThemeToServer = async (isLight: boolean) => {
+    if (!currentUser) return;
+    const theme = isLight ? 'light' : 'dark';
+    try {
+      await axios.put('/api/auth/profile', {
+        userId: currentUser.id,
+        theme
+      });
+      const updated = { ...currentUser, theme };
+      localStorage.setItem('orchestrator_user', JSON.stringify(updated));
+      setCurrentUser(updated);
+    } catch (e) {
+      console.warn('Could not persist theme preference', e);
+    }
+  };
+
+  // @ts-ignore - available for keyboard shortcut or header toggle button
+  const handleThemeToggle = () => {
+    const next = !isLightTheme;
+    setIsLightTheme(next);
+    saveThemeToServer(next);
+  };
+
+  const handleSaveProfile = async () => {
+    if (!currentUser) return;
+    if (profileNewPwd && profileNewPwd !== profileConfirmPwd) {
+      showToast('New passwords do not match', 'error');
+      return;
+    }
+    setProfileSaving(true);
+    try {
+      const body: any = {
+        userId: currentUser.id,
+        display_name: profileDisplayName || currentUser.username
+      };
+      if (profileNewPwd) {
+        body.current_password = profileCurrentPwd;
+        body.new_password = profileNewPwd;
+      }
+      const res = await axios.put('/api/auth/profile', body);
+      const updated = { ...currentUser, display_name: res.data.display_name };
+      localStorage.setItem('orchestrator_user', JSON.stringify(updated));
+      setCurrentUser(updated);
+      setProfileCurrentPwd('');
+      setProfileNewPwd('');
+      setProfileConfirmPwd('');
+      showToast('Profile updated successfully!', 'success');
+    } catch (err: any) {
+      showToast(err.response?.data?.error || 'Failed to save profile', 'error');
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
+  // Sync display name field whenever the profile page is opened; load admin users if admin
+  useEffect(() => {
+    if (page === 'profile' && currentUser) {
+      setProfileDisplayName(currentUser.display_name || currentUser.username || '');
+    }
+    if ((page === 'admin') && currentUser?.role === 'admin') {
+      loadAdminUsers();
+    }
+  }, [page]);
 
   // Bind Keyboard Undo / Redo Shortcuts
   useEffect(() => {
@@ -244,8 +464,10 @@ export default function App() {
 
   // Load Projects on Start
   useEffect(() => {
-    fetchProjects();
-  }, []);
+    if (currentUser) {
+      fetchProjects();
+    }
+  }, [currentUser]);
 
   // Fetch functions
   const fetchProjects = async () => {
@@ -266,11 +488,28 @@ export default function App() {
     }
   };
 
-  const fetchRuns = async (wId?: string) => {
+  const fetchRuns = async (wId?: string, pageNum = 1, pageSize = 50, searchStr = '', sortStr = 'date-desc') => {
     try {
       const url = wId ? `/api/runs/workflow/${wId}` : '/api/runs';
-      const res = await axios.get(url);
-      setRuns(res.data);
+      const res = await axios.get(url, {
+        params: {
+          page: pageNum,
+          limit: pageSize,
+          search: searchStr,
+          sort: sortStr
+        }
+      });
+      if (res.data && typeof res.data === 'object' && 'runs' in res.data) {
+        setRuns(res.data.runs);
+        setRunsTotal(res.data.total);
+        setRunsPage(res.data.page);
+        setRunsLimit(res.data.limit);
+      } else {
+        setRuns(res.data);
+        setRunsTotal(res.data.length);
+        setRunsPage(1);
+        setRunsLimit(50);
+      }
     } catch (err) {
       console.error('Error fetching runs:', err);
     }
@@ -322,6 +561,188 @@ export default function App() {
     }
   }, [page, inspectorFlowInstance, nodes]);
 
+  // Debounce search input and reset page number on search changes
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      setDebouncedRunSearch(runSearch);
+      setRunsPage(1);
+    }, 300);
+    return () => clearTimeout(handler);
+  }, [runSearch]);
+
+  // Debounce audit search input and reset page number on search changes
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      setDebouncedAuditSearch(auditSearch);
+      setAuditPage(1);
+    }, 300);
+    return () => clearTimeout(handler);
+  }, [auditSearch]);
+
+  // Centralized fetching for runs and audit logs
+  useEffect(() => {
+    if (page === 'runs') {
+      if (showAuditLog) {
+        fetchAuditLogs(auditPage, auditLimit, debouncedAuditSearch, auditSort);
+      } else {
+        fetchRuns(activeWorkflow?.id, runsPage, runsLimit, debouncedRunSearch, runSort);
+      }
+    }
+  }, [page, showAuditLog, activeWorkflow?.id, runsPage, runsLimit, debouncedRunSearch, runSort, auditPage, auditLimit, debouncedAuditSearch, auditSort]);
+
+  // Column Level Sorting Handlers
+  const getSortIndicator = (field: 'workflow' | 'date' | 'status' | 'run' | 'trigger' | 'duration', currentSort: string) => {
+    if (field === 'date') {
+      if (currentSort === 'date-desc') return ' ▼';
+      if (currentSort === 'date-asc') return ' ▲';
+    }
+    if (field === 'workflow') {
+      if (currentSort === 'workflow-desc') return ' ▼';
+      if (currentSort === 'workflow-asc') return ' ▲';
+    }
+    if (field === 'status') {
+      if (currentSort === 'status-desc') return ' ▼';
+      if (currentSort === 'status-asc') return ' ▲';
+    }
+    if (field === 'run') {
+      if (currentSort === 'run-desc') return ' ▼';
+      if (currentSort === 'run-asc') return ' ▲';
+    }
+    if (field === 'trigger') {
+      if (currentSort === 'trigger-desc') return ' ▼';
+      if (currentSort === 'trigger-asc') return ' ▲';
+    }
+    if (field === 'duration') {
+      if (currentSort === 'duration-desc') return ' ▼';
+      if (currentSort === 'duration-asc') return ' ▲';
+    }
+    return ' ↕';
+  };
+
+  const getAuditSortIndicator = (field: 'workflow' | 'project' | 'status' | 'deleted' | 'run' | 'steps' | 'started' | 'reason', currentSort: string) => {
+    if (field === 'deleted') {
+      if (currentSort === 'deleted-desc') return ' ▼';
+      if (currentSort === 'deleted-asc') return ' ▲';
+    }
+    if (field === 'workflow') {
+      if (currentSort === 'workflow-desc') return ' ▼';
+      if (currentSort === 'workflow-asc') return ' ▲';
+    }
+    if (field === 'project') {
+      if (currentSort === 'project-desc') return ' ▼';
+      if (currentSort === 'project-asc') return ' ▲';
+    }
+    if (field === 'status') {
+      if (currentSort === 'status-desc') return ' ▼';
+      if (currentSort === 'status-asc') return ' ▲';
+    }
+    if (field === 'run') {
+      if (currentSort === 'run-desc') return ' ▼';
+      if (currentSort === 'run-asc') return ' ▲';
+    }
+    if (field === 'steps') {
+      if (currentSort === 'steps-desc') return ' ▼';
+      if (currentSort === 'steps-asc') return ' ▲';
+    }
+    if (field === 'started') {
+      if (currentSort === 'started-desc') return ' ▼';
+      if (currentSort === 'started-asc') return ' ▲';
+    }
+    if (field === 'reason') {
+      if (currentSort === 'reason-desc') return ' ▼';
+      if (currentSort === 'reason-asc') return ' ▲';
+    }
+    return ' ↕';
+  };
+
+  const handleToggleRunSort = (field: string) => {
+    if (field === 'date') {
+      setRunSort(prev => prev === 'date-desc' ? 'date-asc' : 'date-desc');
+      setRunsPage(1);
+    } else if (field === 'workflow') {
+      setRunSort(prev => prev === 'workflow-asc' ? 'workflow-desc' : 'workflow-asc');
+      setRunsPage(1);
+    } else if (field === 'status') {
+      setRunSort(prev => prev === 'status-asc' ? 'status-desc' : 'status-asc');
+      setRunsPage(1);
+    } else if (field === 'run') {
+      setRunSort(prev => prev === 'run-asc' ? 'run-desc' : 'run-asc');
+      setRunsPage(1);
+    } else if (field === 'trigger') {
+      setRunSort(prev => prev === 'trigger-asc' ? 'trigger-desc' : 'trigger-asc');
+      setRunsPage(1);
+    } else if (field === 'duration') {
+      setRunSort(prev => prev === 'duration-asc' ? 'duration-desc' : 'duration-asc');
+      setRunsPage(1);
+    }
+  };
+
+  const handleToggleAuditSort = (field: string) => {
+    if (field === 'deleted') {
+      setAuditSort(prev => prev === 'deleted-desc' ? 'deleted-asc' : 'deleted-desc');
+      setAuditPage(1);
+    } else if (field === 'workflow') {
+      setAuditSort(prev => prev === 'workflow-asc' ? 'workflow-desc' : 'workflow-asc');
+      setAuditPage(1);
+    } else if (field === 'project') {
+      setAuditSort(prev => prev === 'project-asc' ? 'project-desc' : 'project-asc');
+      setAuditPage(1);
+    } else if (field === 'status') {
+      setAuditSort(prev => prev === 'status-asc' ? 'status-desc' : 'status-asc');
+      setAuditPage(1);
+    } else if (field === 'run') {
+      setAuditSort(prev => prev === 'run-asc' ? 'run-desc' : 'run-asc');
+      setAuditPage(1);
+    } else if (field === 'steps') {
+      setAuditSort(prev => prev === 'steps-asc' ? 'steps-desc' : 'steps-asc');
+      setAuditPage(1);
+    } else if (field === 'started') {
+      setAuditSort(prev => prev === 'started-asc' ? 'started-desc' : 'started-asc');
+      setAuditPage(1);
+    } else if (field === 'reason') {
+      setAuditSort(prev => prev === 'reason-asc' ? 'reason-desc' : 'reason-asc');
+      setAuditPage(1);
+    }
+  };
+
+  const getProjectSortIndicator = (field: 'name' | 'desc' | 'created' | 'updated' | 'status', currentSort: string) => {
+    if (field === 'name') {
+      if (currentSort === 'name-desc') return ' ▼';
+      if (currentSort === 'name-asc') return ' ▲';
+    }
+    if (field === 'desc') {
+      if (currentSort === 'desc-desc') return ' ▼';
+      if (currentSort === 'desc-asc') return ' ▲';
+    }
+    if (field === 'created') {
+      if (currentSort === 'created-desc') return ' ▼';
+      if (currentSort === 'created-asc') return ' ▲';
+    }
+    if (field === 'updated') {
+      if (currentSort === 'updated-desc') return ' ▼';
+      if (currentSort === 'updated-asc') return ' ▲';
+    }
+    if (field === 'status') {
+      if (currentSort === 'status-desc') return ' ▼';
+      if (currentSort === 'status-asc') return ' ▲';
+    }
+    return ' ↕';
+  };
+
+  const handleToggleProjectSort = (field: string) => {
+    if (field === 'name') {
+      setProjectSort(prev => prev === 'name-asc' ? 'name-desc' : 'name-asc');
+    } else if (field === 'desc') {
+      setProjectSort(prev => prev === 'desc-asc' ? 'desc-desc' : 'desc-asc');
+    } else if (field === 'created') {
+      setProjectSort(prev => prev === 'created-desc' ? 'created-asc' : 'created-desc');
+    } else if (field === 'updated') {
+      setProjectSort(prev => prev === 'updated-desc' ? 'updated-asc' : 'updated-desc');
+    } else if (field === 'status') {
+      setProjectSort(prev => prev === 'status-asc' ? 'status-desc' : 'status-asc');
+    }
+  };
+
   // Navigations
   const handleSelectProject = (project: any) => {
     setActiveProject(project);
@@ -369,15 +790,33 @@ export default function App() {
 
   const handleViewWorkflowHistory = (workflow: any) => {
     setActiveWorkflow(workflow);
-    fetchRuns(workflow.id);
+    setRunsPage(1);
+    setRunSearch('');
     setShowAuditLog(false);
     setPage('runs');
   };
 
-  const fetchAuditLogs = async () => {
+  const fetchAuditLogs = async (pageNum = 1, pageSize = 50, searchStr = '', sortStr = 'deleted-desc') => {
     try {
-      const res = await axios.get('/api/runs/audit');
-      setAuditLogs(res.data);
+      const res = await axios.get('/api/runs/audit', {
+        params: {
+          page: pageNum,
+          limit: pageSize,
+          search: searchStr,
+          sort: sortStr
+        }
+      });
+      if (res.data && typeof res.data === 'object' && 'audit' in res.data) {
+        setAuditLogs(res.data.audit);
+        setAuditTotal(res.data.total);
+        setAuditPage(res.data.page);
+        setAuditLimit(res.data.limit);
+      } else {
+        setAuditLogs(res.data);
+        setAuditTotal(res.data.length);
+        setAuditPage(1);
+        setAuditLimit(50);
+      }
     } catch (err: any) {
       console.error('Error fetching audit logs:', err);
     }
@@ -393,7 +832,7 @@ export default function App() {
           await axios.post('/api/runs/bulk-delete', { runIds: selectedRunIds });
           showToast(`Successfully deleted ${selectedRunIds.length} runs.`, 'success');
           setSelectedRunIds([]);
-          fetchRuns(activeWorkflow?.id);
+          fetchRuns(activeWorkflow?.id, runsPage, runsLimit, debouncedRunSearch, runSort);
         } catch (err: any) {
           showToast('Bulk delete failed: ' + err.message, 'error');
         }
@@ -410,7 +849,7 @@ export default function App() {
         try {
           await axios.delete('/api/runs/' + run.id, { data: { reason: 'User deleted from runs history UI' } });
           showToast('Run deleted and archived to audit log.', 'success');
-          fetchRuns(activeWorkflow?.id);
+          fetchRuns(activeWorkflow?.id, runsPage, runsLimit, debouncedRunSearch, runSort);
         } catch (err: any) {
           showToast('Failed to delete run: ' + err.message, 'error');
         }
@@ -423,7 +862,8 @@ export default function App() {
     e.stopPropagation();
     try {
       showToast('Starting re-run with current workflow definition...', 'info');
-      const res = await axios.post('/api/runs/' + run.id + '/rerun');
+      const headers = currentUser?.sso_token ? { Authorization: `Bearer ${currentUser.sso_token}` } : undefined;
+      const res = await axios.post('/api/runs/' + run.id + '/rerun', {}, { headers });
       showToast('Re-run started! New Run ID: ' + res.data.newRunId.slice(0, 8) + '...', 'success');
       setTimeout(() => handleViewRunInspector(res.data.newRunId), 900);
     } catch (err: any) {
@@ -527,7 +967,8 @@ export default function App() {
         result_schema: editingConfigWf.result_schema,
         alias: editingConfigWf.alias,
         auth_token: editingConfigWf.auth_token,
-        settings: editingConfigWf.settings
+        settings: editingConfigWf.settings,
+        active: editingConfigWf.active
       });
       showToast('Workflow configuration updated successfully!', 'success');
       
@@ -875,7 +1316,8 @@ export default function App() {
   const executeRunFlow = async () => {
     if (!activeWorkflow) return;
     try {
-      const res = await axios.post(`/api/workflows/${activeWorkflow.id}/trigger`, {});
+      const headers = currentUser?.sso_token ? { Authorization: `Bearer ${currentUser.sso_token}` } : undefined;
+      const res = await axios.post(`/api/workflows/${activeWorkflow.id}/trigger`, {}, { headers });
       showToast('Manual execution triggered successfully!', 'success');
       handleViewRunInspector(res.data.runId);
     } catch (err: any) {
@@ -977,10 +1419,161 @@ export default function App() {
     };
   }, [page, activeRunId, inspectorRun]);
 
-  const filteredProjects = projects.filter(p => 
-    p.name.toLowerCase().includes(projectSearch.toLowerCase()) || 
-    (p.description || '').toLowerCase().includes(projectSearch.toLowerCase())
-  );
+  const filteredProjects = projects
+    .filter(p => 
+      p.name.toLowerCase().includes(projectSearch.toLowerCase()) || 
+      (p.description || '').toLowerCase().includes(projectSearch.toLowerCase())
+    )
+    .sort((a, b) => {
+      if (projectSort === 'name-asc') {
+        return a.name.localeCompare(b.name);
+      } else if (projectSort === 'name-desc') {
+        return b.name.localeCompare(a.name);
+      } else if (projectSort === 'created-asc') {
+        return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+      } else if (projectSort === 'created-desc') {
+        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+      } else if (projectSort === 'updated-asc') {
+        return new Date(a.updated_at || 0).getTime() - new Date(b.updated_at || 0).getTime();
+      } else if (projectSort === 'updated-desc') {
+        return new Date(b.updated_at || 0).getTime() - new Date(a.updated_at || 0).getTime();
+      } else if (projectSort === 'status-asc') {
+        return (a.active || 0) - (b.active || 0);
+      } else if (projectSort === 'status-desc') {
+        return (b.active || 0) - (a.active || 0);
+      }
+      return 0;
+    });
+
+  if (!currentUser) {
+    return (
+      <div className={`app-container ${isLightTheme ? 'light-theme' : ''}`} style={{ 
+        display: 'flex', 
+        justifyContent: 'center', 
+        alignItems: 'center', 
+        background: 'var(--bg-main)',
+        minHeight: '100vh',
+        width: '100vw'
+      }}>
+        <div className="glass" style={{ 
+          width: '400px', 
+          padding: '40px', 
+          borderRadius: '24px', 
+          border: '1px solid var(--border-color)',
+          boxShadow: '0 20px 40px rgba(0,0,0,0.3)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '24px'
+        }}>
+          <div style={{ textAlign: 'center' }}>
+            <div style={{
+              width: '48px',
+              height: '48px',
+              borderRadius: '12px',
+              background: 'var(--accent-glow)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              margin: '0 auto 16px auto',
+              border: '1px solid var(--accent-light)'
+            }}>
+              <Activity size={24} color="var(--accent-light)" />
+            </div>
+            <h2 style={{ fontSize: '1.6rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '8px' }}>
+              FlowOrchestra SSO
+            </h2>
+            <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+              Sign in to manage database workflows & environments
+            </p>
+          </div>
+
+          <form onSubmit={handleLoginSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: 600 }}>
+                Username / Service Account
+              </label>
+              <input 
+                type="text" 
+                className="form-input" 
+                placeholder="e.g. admin, dev_user, service_acc"
+                value={loginUsername}
+                onChange={(e) => setLoginUsername(e.target.value)}
+                style={{ width: '100%', height: '40px' }}
+                required
+              />
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: 600 }}>
+                Password
+              </label>
+              <div style={{ position: 'relative' }}>
+                <input 
+                  type={showLoginPwd ? 'text' : 'password'}
+                  className="form-input" 
+                  placeholder="Enter your password"
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                  style={{ width: '100%', height: '40px', paddingRight: '44px' }}
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowLoginPwd(v => !v)}
+                  title={showLoginPwd ? 'Hide password' : 'Show password'}
+                  style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', padding: '4px' }}
+                >
+                  {showLoginPwd ? <EyeOff size={15} /> : <Eye size={15} />}
+                </button>
+              </div>
+            </div>
+
+            {loginError && (
+              <div style={{ 
+                background: 'rgba(239,68,68,0.1)', 
+                border: '1px solid rgba(239,68,68,0.3)', 
+                color: 'var(--danger)', 
+                padding: '10px 14px', 
+                borderRadius: '8px', 
+                fontSize: '0.8rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px'
+              }}>
+                <AlertCircle size={16} />
+                <span>{loginError}</span>
+              </div>
+            )}
+
+            <button 
+              type="submit" 
+              className="btn btn-primary" 
+              style={{ width: '100%', height: '42px', justifyContent: 'center', fontWeight: 600, fontSize: '0.9rem', marginTop: '8px' }}
+              disabled={loginLoading}
+            >
+              {loginLoading ? 'Authenticating...' : 'Sign In'}
+            </button>
+          </form>
+
+          <div style={{ 
+            fontSize: '0.72rem', 
+            color: 'var(--text-dark)', 
+            textAlign: 'center', 
+            borderTop: '1px solid var(--border-color)', 
+            paddingTop: '16px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '4px'
+          }}>
+            <div><strong>Identity Providers (Local / Active Directory):</strong></div>
+            <div>• admin / admin123 (Full privileges)</div>
+            <div>• service_acc / service123 (Service privileges)</div>
+            <div>• dev_user / dev123 (User DB privileges)</div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={`app-container ${isLightTheme ? 'light-theme' : ''}`}>
@@ -999,11 +1592,27 @@ export default function App() {
         }}
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div className="logo-container" style={{ justifyContent: sidebarCollapsed ? 'center' : 'flex-start', gap: '10px' }}>
-            <div className="logo-icon" style={{ flexShrink: 0 }}>
-              <Activity size={20} color="#fff" />
+          <div className="logo-container" style={{ justifyContent: sidebarCollapsed ? 'center' : 'space-between', gap: '10px', width: '100%' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <div className="logo-icon" style={{ flexShrink: 0 }}>
+                <Activity size={20} color="#fff" />
+              </div>
+              {!sidebarCollapsed && <span className="logo-text">FlowOrchestra</span>}
             </div>
-            {!sidebarCollapsed && <span className="logo-text">FlowOrchestra</span>}
+            <button
+              className="btn btn-secondary"
+              style={{
+                justifyContent: 'center',
+                padding: '4px 6px',
+                border: 'none',
+                background: 'none',
+                flexShrink: 0
+              }}
+              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+              title={sidebarCollapsed ? 'Expand Menu' : 'Collapse Menu'}
+            >
+              {sidebarCollapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
+            </button>
           </div>
 
           <ul className="nav-list" style={{ display: 'flex', flexDirection: 'column', gap: '4px', padding: 0, margin: 0 }}>
@@ -1020,12 +1629,24 @@ export default function App() {
             <li 
               className={`nav-item ${page === 'runs' && !activeWorkflow ? 'active' : ''}`}
               style={{ justifyContent: sidebarCollapsed ? 'center' : 'flex-start', padding: '10px' }}
-              onClick={() => { setActiveWorkflow(null); fetchRuns(); setPage('runs'); }}
+              onClick={() => { setActiveWorkflow(null); setRunsPage(1); setRunSearch(''); setPage('runs'); }}
               title={sidebarCollapsed ? "Global Runs Log" : undefined}
             >
               <History size={16} style={{ flexShrink: 0 }} />
               {!sidebarCollapsed && <span>Global Runs Log</span>}
             </li>
+
+            {currentUser?.role === 'admin' && (
+              <li
+                className={`nav-item ${page === 'admin' ? 'active' : ''}`}
+                style={{ justifyContent: sidebarCollapsed ? 'center' : 'flex-start', padding: '10px' }}
+                onClick={() => setPage('admin')}
+                title={sidebarCollapsed ? 'Admin Panel' : undefined}
+              >
+                <ShieldAlert size={16} style={{ flexShrink: 0 }} />
+                {!sidebarCollapsed && <span>Admin Panel</span>}
+              </li>
+            )}
 
             {/* Hierarchy Section */}
             {activeProject && (
@@ -1116,7 +1737,7 @@ export default function App() {
                             <div 
                               className={`nav-item ${page === 'runs' ? 'active' : ''}`} 
                               style={{ padding: '4px 8px', fontSize: '0.75rem', borderRadius: '4px', display: 'flex', alignItems: 'center', gap: '8px' }}
-                              onClick={() => { fetchRuns(w.id); setPage('runs'); }}
+                              onClick={() => { setActiveWorkflow(w); setRunsPage(1); setRunSearch(''); setPage('runs'); }}
                             >
                               <History size={12} />
                               <span>Runs History</span>
@@ -1145,57 +1766,576 @@ export default function App() {
           </ul>
         </div>
 
-        {/* Sidebar Bottom Controls */}
-        <div style={{ 
-          display: 'flex', 
-          flexDirection: sidebarCollapsed ? 'column' : 'row', 
-          gap: '8px', 
-          borderTop: '1px solid var(--border-color)', 
-          paddingTop: '12px',
-          alignItems: 'center',
-          justifyContent: 'space-between'
-        }}>
-          {/* Theme Switcher Button */}
-          <button 
-            className="btn btn-secondary" 
-            style={{ 
-              flex: 1, 
-              justifyContent: 'center', 
-              padding: '6px 0', 
-              fontSize: '0.8rem',
-              width: '100%',
+        {/* User Session Profile */}
+        {currentUser && (
+          <div style={{ 
+            display: 'flex', 
+            flexDirection: sidebarCollapsed ? 'column' : 'row', 
+            alignItems: 'center', 
+            gap: '8px', 
+            padding: '10px 4px', 
+            borderTop: '1px solid var(--border-color)', 
+            marginTop: 'auto',
+            justifyContent: sidebarCollapsed ? 'center' : 'flex-start'
+          }}>
+            <div style={{
+              width: '28px',
+              height: '28px',
+              borderRadius: '50%',
+              background: 'var(--accent-glow)',
               display: 'flex',
-              gap: '6px',
-              border: 'none',
-              background: 'none'
-            }}
-            onClick={() => setIsLightTheme(!isLightTheme)}
-            title={isLightTheme ? "Switch to Dark Mode" : "Switch to Light Mode"}
-          >
-            {isLightTheme ? <Moon size={16} /> : <Sun size={16} />}
-            {!sidebarCollapsed && <span>Theme</span>}
-          </button>
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: '0.85rem',
+              fontWeight: 'bold',
+              color: 'var(--accent-light)',
+              border: '1px solid var(--accent-light)',
+              flexShrink: 0
+            }} title={`Role: ${currentUser.role}`}>
+              {currentUser.username.substring(0, 2).toUpperCase()}
+            </div>
+            {!sidebarCollapsed && (
+              <div 
+                style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', cursor: 'pointer' }}
+                onClick={() => { setProfileDisplayName(currentUser.display_name || currentUser.username); setPage('profile'); }}
+                title="View Profile"
+              >
+                <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {currentUser.display_name || currentUser.username}
+                </span>
+                <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)', textTransform: 'capitalize' }}>
+                  {currentUser.role} Account
+                </span>
+              </div>
+            )}
+            <button 
+              className="btn" 
+              style={{ 
+                padding: '4px', 
+                background: 'none', 
+                border: 'none', 
+                color: 'var(--danger)', 
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}
+              onClick={() => {
+                localStorage.removeItem('orchestrator_user');
+                localStorage.removeItem('orchestrator_token');
+                setCurrentUser(null);
+                setAuthToken(null);
+                showToast('Signed out successfully.', 'info');
+              }}
+              title="Sign Out"
+            >
+              <Lock size={14} />
+            </button>
+          </div>
+        )}
 
-          {/* Minimize / Expand Toggle */}
-          <button 
-            className="btn btn-secondary" 
-            style={{ 
-              justifyContent: 'center', 
-              padding: '6px 10px',
-              border: 'none',
-              background: 'none'
-            }}
-            onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-            title={sidebarCollapsed ? "Expand Menu" : "Collapse Menu"}
-          >
-            {sidebarCollapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
-          </button>
-        </div>
+
       </div>
 
       {/* Main Page Area */}
       <div className="main-content">
         
+        {/* User Profile Page */}
+        {page === 'profile' && currentUser && (
+          <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+
+            <div className="top-header">
+              <div className="page-title-area" style={{ flexDirection: 'row', alignItems: 'center', gap: '12px' }}>
+                <button className="btn btn-secondary" style={{ padding: '8px' }} onClick={() => setPage('projects')}>
+                  <ArrowLeft size={16} />
+                </button>
+                <div>
+                  <h1 className="page-title">My Profile</h1>
+                  <span className="page-subtitle">@{currentUser.username} &middot; <span style={{ textTransform: 'capitalize' }}>{currentUser.role}</span></span>
+                </div>
+              </div>
+            </div>
+
+            {/* Body content */}
+            <div style={{ flex: 1, overflowY: 'auto', padding: '24px 32px', display: 'flex', flexDirection: 'column', gap: '20px', maxWidth: '900px', width: '100%', margin: '0 auto', boxSizing: 'border-box' }}>
+
+              {/* Profile Details Card */}
+              <div className="card" style={{ padding: '0', overflow: 'hidden' }}>
+                <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border-color)' }}>
+                  <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-main)' }}>Profile Details</div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px' }}>Update your display name and view account info</div>
+                </div>
+                {/* Card body */}
+                <div style={{ padding: '24px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '18px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '7px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Username</label>
+                    <input className="form-input" value={currentUser.username} disabled style={{ opacity: 0.5, cursor: 'not-allowed', fontSize: '0.88rem' }} />
+                    <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '4px' }}>Cannot be changed</div>
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '7px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Display Name</label>
+                    <input
+                      className="form-input"
+                      placeholder={currentUser.username}
+                      value={profileDisplayName}
+                      onChange={e => setProfileDisplayName(e.target.value)}
+                      style={{ fontSize: '0.88rem' }}
+                    />
+                    <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '4px' }}>Shown in the sidebar and profile header</div>
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '7px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Account Role</label>
+                    <input className="form-input" value={currentUser.role} disabled style={{ opacity: 0.5, cursor: 'not-allowed', textTransform: 'capitalize', fontSize: '0.88rem' }} />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '7px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>SSO / DB Token</label>
+                    <div style={{ position: 'relative' }}>
+                      <input
+                        className="form-input"
+                        type={profileShowToken ? 'text' : 'password'}
+                        value={currentUser.sso_token || '—'}
+                        readOnly
+                        style={{ width: '100%', opacity: 0.7, cursor: 'default', paddingRight: '44px', fontFamily: profileShowToken ? 'monospace' : undefined, fontSize: '0.85rem', boxSizing: 'border-box' }}
+                      />
+                      <button type="button" onClick={() => setProfileShowToken(v => !v)} title={profileShowToken ? 'Hide token' : 'Reveal token'}
+                        style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', padding: '4px' }}>
+                        {profileShowToken ? <EyeOff size={15} /> : <Eye size={15} />}
+                      </button>
+                    </div>
+                    <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '4px' }}>Used for integrated database authentication</div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Theme Preference Card */}
+              <div className="card" style={{ padding: '0', overflow: 'hidden' }}>
+                <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <div>
+                    <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-main)' }}>Theme Preference</div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px' }}>Synced to your account across sessions</div>
+                  </div>
+                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Currently: {isLightTheme ? 'Light' : 'Dark'} Mode</span>
+                </div>
+                <div style={{ padding: '24px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+                  {([
+                    { key: 'dark' as const, label: 'Dark Mode', sub: 'Easy on the eyes — ideal for long sessions', previewBg: 'linear-gradient(160deg,#0d1117 0%,#161b22 50%,#1c2128 100%)', previewDot: '#6366f1', icon: <Moon size={20} color="#a78bfa" /> },
+                    { key: 'light' as const, label: 'Light Mode', sub: 'Clean and minimal — great for bright environments', previewBg: 'linear-gradient(160deg,#f8fafc 0%,#e8edf5 50%,#dde3ee 100%)', previewDot: '#6366f1', icon: <Sun size={20} color="#f59e0b" /> },
+                  ]).map(opt => {
+                    const active = (isLightTheme ? 'light' : 'dark') === opt.key;
+                    return (
+                      <button key={opt.key} onClick={() => { const isLight = opt.key === 'light'; setIsLightTheme(isLight); saveThemeToServer(isLight); }}
+                        style={{
+                          all: 'unset', cursor: 'pointer', borderRadius: '14px', overflow: 'hidden',
+                          border: `2px solid ${active ? '#6366f1' : 'var(--border-color)'}`,
+                          background: active ? 'rgba(99,102,241,0.09)' : 'var(--card-bg)',
+                          transition: 'all 0.2s ease',
+                          display: 'flex', flexDirection: 'column',
+                          boxShadow: active ? '0 0 0 3px rgba(99,102,241,0.18)' : 'none'
+                        }}>
+                        {/* Preview strip */}
+                        <div style={{ height: '72px', background: opt.previewBg, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+                          <div style={{ width: '24px', height: '24px', borderRadius: '6px', background: 'rgba(99,102,241,0.4)' }} />
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                            <div style={{ width: '60px', height: '7px', borderRadius: '4px', background: opt.key === 'dark' ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.15)' }} />
+                            <div style={{ width: '40px', height: '7px', borderRadius: '4px', background: opt.key === 'dark' ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.08)' }} />
+                          </div>
+                          {opt.icon}
+                        </div>
+                        {/* Label */}
+                        <div style={{ padding: '14px 18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                          <div>
+                            <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-main)' }}>{opt.label}</div>
+                            <div style={{ fontSize: '0.71rem', color: 'var(--text-muted)', marginTop: '2px' }}>{opt.sub}</div>
+                          </div>
+                          <div style={{
+                            width: '18px', height: '18px', borderRadius: '50%', flexShrink: 0,
+                            border: `2px solid ${active ? '#6366f1' : 'var(--border-color)'}`,
+                            background: active ? '#6366f1' : 'transparent',
+                            display: 'flex', alignItems: 'center', justifyContent: 'center'
+                          }}>
+                            {active && <div style={{ width: '7px', height: '7px', borderRadius: '50%', background: '#fff' }} />}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Change Password Card */}
+              <div className="card" style={{ padding: '0', overflow: 'hidden' }}>
+                <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border-color)' }}>
+                  <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-main)' }}>Change Password</div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px' }}>Leave blank to keep your current password</div>
+                </div>
+                <div style={{ padding: '24px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '16px' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '7px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Current Password</label>
+                      <div style={{ position: 'relative' }}>
+                        <input className="form-input" type={profileShowPwd ? 'text' : 'password'} placeholder="Enter current password"
+                          value={profileCurrentPwd} onChange={e => setProfileCurrentPwd(e.target.value)}
+                          autoComplete="current-password" style={{ fontSize: '0.88rem', paddingRight: '44px' }} />
+                        <button type="button" onClick={() => setProfileShowPwd(v => !v)} title={profileShowPwd ? 'Hide' : 'Show'}
+                          style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', padding: '4px' }}>
+                          {profileShowPwd ? <EyeOff size={14} /> : <Eye size={14} />}
+                        </button>
+                      </div>
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '7px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>New Password</label>
+                      <div style={{ position: 'relative' }}>
+                        <input className="form-input" type={profileShowPwd ? 'text' : 'password'} placeholder="Min. 6 characters"
+                          value={profileNewPwd} onChange={e => setProfileNewPwd(e.target.value)}
+                          autoComplete="new-password" style={{ fontSize: '0.88rem', paddingRight: '44px' }} />
+                        <button type="button" onClick={() => setProfileShowPwd(v => !v)} title={profileShowPwd ? 'Hide' : 'Show'}
+                          style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', padding: '4px' }}>
+                          {profileShowPwd ? <EyeOff size={14} /> : <Eye size={14} />}
+                        </button>
+                      </div>
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '7px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Confirm Password</label>
+                      <div style={{ position: 'relative' }}>
+                        <input className="form-input" type={profileShowPwd ? 'text' : 'password'} placeholder="Re-enter new password"
+                          value={profileConfirmPwd} onChange={e => setProfileConfirmPwd(e.target.value)}
+                          autoComplete="new-password"
+                          style={{ fontSize: '0.88rem', paddingRight: '44px', borderColor: profileNewPwd && profileConfirmPwd && profileNewPwd !== profileConfirmPwd ? '#ef4444' : undefined }} />
+                        <button type="button" onClick={() => setProfileShowPwd(v => !v)} title={profileShowPwd ? 'Hide' : 'Show'}
+                          style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', padding: '4px' }}>
+                          {profileShowPwd ? <EyeOff size={14} /> : <Eye size={14} />}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  {profileNewPwd && profileConfirmPwd && profileNewPwd !== profileConfirmPwd && (
+                    <div style={{ marginTop: '12px', display: 'flex', alignItems: 'center', gap: '7px', color: '#ef4444', fontSize: '0.79rem', background: 'rgba(239,68,68,0.08)', padding: '8px 12px', borderRadius: '8px', border: '1px solid rgba(239,68,68,0.2)' }}>
+                      <AlertCircle size={14} /> Passwords do not match — please check and re-enter
+                    </div>
+                  )}
+                  {profileNewPwd && profileConfirmPwd && profileNewPwd === profileConfirmPwd && profileNewPwd.length >= 6 && (
+                    <div style={{ marginTop: '12px', display: 'flex', alignItems: 'center', gap: '7px', color: '#34d399', fontSize: '0.79rem', background: 'rgba(52,211,153,0.08)', padding: '8px 12px', borderRadius: '8px', border: '1px solid rgba(52,211,153,0.2)' }}>
+                      <CheckCircle size={14} /> Passwords match
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* ── Action Bar ── */}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '12px', padding: '4px 0 24px' }}>
+                <button className="btn btn-secondary" onClick={() => setPage('projects')} style={{ fontSize: '0.85rem' }}>
+                  Discard Changes
+                </button>
+                <button className="btn btn-primary" onClick={handleSaveProfile} disabled={profileSaving}
+                  style={{ minWidth: '150px', fontSize: '0.85rem', background: 'linear-gradient(135deg, #6366f1, #a855f7)', border: 'none', boxShadow: '0 4px 14px rgba(99,102,241,0.4)' }}>
+                  {profileSaving
+                    ? <><RefreshCw size={14} style={{ animation: 'spin 1s linear infinite' }} /> Saving...</>
+                    : <><Save size={14} /> Save Changes</>
+                  }
+                </button>
+              </div>
+
+            </div>
+          </div>
+        )}
+
+        {/* Admin Panel Page */}
+        {page === 'admin' && currentUser?.role === 'admin' && (
+          <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+
+            <div className="top-header">
+              <div className="page-title-area" style={{ flexDirection: 'row', alignItems: 'center', gap: '12px' }}>
+                <button className="btn btn-secondary" style={{ padding: '8px' }} onClick={() => setPage('projects')}>
+                  <ArrowLeft size={16} />
+                </button>
+                <div>
+                  <h1 className="page-title">Admin Panel</h1>
+                  <span className="page-subtitle">Manage users, permissions and system activity</span>
+                </div>
+              </div>
+              {adminActiveTab === 'users' && (
+                <button className="btn btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+                  onClick={() => { setNewUserForm({ username: '', password: '', role: 'user', display_name: '', sso_token: '' }); setShowAddUserModal(true); }}>
+                  <Plus size={16} /> Add User
+                </button>
+              )}
+            </div>
+
+            {/* Tab Bar */}
+            <div style={{ display: 'flex', gap: '0', borderBottom: '1px solid var(--border-color)', background: 'var(--bg-secondary)', paddingLeft: '24px' }}>
+              {([
+                { key: 'users', label: 'Users' },
+              ] as const).map(tab => (
+                <button
+                  key={tab.key}
+                  onClick={() => setAdminActiveTab(tab.key)}
+                  style={{
+                    padding: '10px 20px',
+                    fontSize: '0.83rem',
+                    fontWeight: adminActiveTab === tab.key ? 700 : 500,
+                    color: adminActiveTab === tab.key ? 'var(--accent-light)' : 'var(--text-muted)',
+                    background: 'none',
+                    border: 'none',
+                    borderBottom: adminActiveTab === tab.key ? '2px solid var(--accent-light)' : '2px solid transparent',
+                    cursor: 'pointer',
+                    transition: 'color 0.15s ease',
+                    marginBottom: '-1px'
+                  }}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <div style={{ flex: 1, overflowY: 'auto', padding: '24px 32px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              {adminActiveTab === 'users' && (
+                <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+                  {/* Toolbar */}
+                  <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <input
+                      type="text"
+                      className="form-input"
+                      style={{ width: '220px', height: '32px', fontSize: '0.8rem', padding: '4px 10px' }}
+                      placeholder="Search users..."
+                      value={adminUserSearch}
+                      onChange={e => setAdminUserSearch(e.target.value)}
+                    />
+                    <select
+                      className="form-select"
+                      style={{ width: '170px', height: '32px', fontSize: '0.8rem', padding: '4px 8px' }}
+                      value={adminUserSort}
+                      onChange={e => setAdminUserSort(e.target.value as typeof adminUserSort)}
+                    >
+                      <option value="username-asc">Username: A–Z</option>
+                      <option value="username-desc">Username: Z–A</option>
+                      <option value="role-asc">Role: A–Z</option>
+                      <option value="role-desc">Role: Z–A</option>
+                      <option value="status-asc">Status: Active first</option>
+                      <option value="status-desc">Status: Inactive first</option>
+                      <option value="created-desc">Newest first</option>
+                      <option value="created-asc">Oldest first</option>
+                    </select>
+                    <span style={{ marginLeft: 'auto', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                      {(() => {
+                        const q = adminUserSearch.trim().toLowerCase();
+                        const count = q ? adminUsers.filter(u =>
+                          u.username.toLowerCase().includes(q) ||
+                          (u.display_name || '').toLowerCase().includes(q) ||
+                          u.role.toLowerCase().includes(q)
+                        ).length : adminUsers.length;
+                        return `${count} user${count !== 1 ? 's' : ''}`;
+                      })()}
+                    </span>
+                  </div>
+                  {adminUsersLoading ? (
+                  <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                    <RefreshCw size={20} style={{ animation: 'spin 1s linear infinite', marginBottom: '8px' }} />
+                    <div style={{ fontSize: '0.85rem' }}>Loading users...</div>
+                  </div>
+                ) : (
+                  <table className="run-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+                    <thead>
+                      <tr>
+                        <th style={{ cursor: 'pointer', userSelect: 'none' }} onClick={() => setAdminUserSort(s => s === 'username-asc' ? 'username-desc' : 'username-asc')}>
+                          Username <span style={{ fontSize: '0.65rem', opacity: adminUserSort.startsWith('username') ? 1 : 0.3 }}>{adminUserSort === 'username-asc' ? '▲' : adminUserSort === 'username-desc' ? '▼' : '↕'}</span>
+                        </th>
+                        <th>Display Name</th>
+                        <th style={{ cursor: 'pointer', userSelect: 'none' }} onClick={() => setAdminUserSort(s => s === 'role-asc' ? 'role-desc' : 'role-asc')}>
+                          Role <span style={{ fontSize: '0.65rem', opacity: adminUserSort.startsWith('role') ? 1 : 0.3 }}>{adminUserSort === 'role-asc' ? '▲' : adminUserSort === 'role-desc' ? '▼' : '↕'}</span>
+                        </th>
+                        <th style={{ cursor: 'pointer', userSelect: 'none' }} onClick={() => setAdminUserSort(s => s === 'status-asc' ? 'status-desc' : 'status-asc')}>
+                          Status <span style={{ fontSize: '0.65rem', opacity: adminUserSort.startsWith('status') ? 1 : 0.3 }}>{adminUserSort === 'status-asc' ? '▲' : adminUserSort === 'status-desc' ? '▼' : '↕'}</span>
+                        </th>
+                        <th style={{ cursor: 'pointer', userSelect: 'none' }} onClick={() => setAdminUserSort(s => s === 'created-desc' ? 'created-asc' : 'created-desc')}>
+                          Created <span style={{ fontSize: '0.65rem', opacity: adminUserSort.startsWith('created') ? 1 : 0.3 }}>{adminUserSort === 'created-asc' ? '▲' : adminUserSort === 'created-desc' ? '▼' : '↕'}</span>
+                        </th>
+                        <th style={{ textAlign: 'right', paddingRight: '16px' }}>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(() => {
+                        const q = adminUserSearch.trim().toLowerCase();
+                        let list = q
+                          ? adminUsers.filter(u =>
+                              u.username.toLowerCase().includes(q) ||
+                              (u.display_name || '').toLowerCase().includes(q) ||
+                              u.role.toLowerCase().includes(q)
+                            )
+                          : [...adminUsers];
+                        list.sort((a, b) => {
+                          if (adminUserSort === 'username-asc') return a.username.localeCompare(b.username);
+                          if (adminUserSort === 'username-desc') return b.username.localeCompare(a.username);
+                          if (adminUserSort === 'role-asc') return a.role.localeCompare(b.role);
+                          if (adminUserSort === 'role-desc') return b.role.localeCompare(a.role);
+                          if (adminUserSort === 'status-asc') return (b.active ? 1 : 0) - (a.active ? 1 : 0);
+                          if (adminUserSort === 'status-desc') return (a.active ? 1 : 0) - (b.active ? 1 : 0);
+                          if (adminUserSort === 'created-desc') return new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime();
+                          if (adminUserSort === 'created-asc') return new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime();
+                          return 0;
+                        });
+                        return list;
+                      })().map(u => (
+                        <tr key={u.id}>
+                          <td style={{ fontWeight: 600, fontFamily: 'var(--font-mono)', fontSize: '0.82rem' }}>
+                            {u.username}
+                            {u.id === currentUser.id && <span style={{ marginLeft: '6px', fontSize: '0.65rem', color: '#6366f1', background: 'rgba(99,102,241,0.12)', padding: '2px 6px', borderRadius: '8px', border: '1px solid rgba(99,102,241,0.2)' }}>you</span>}
+                          </td>
+                          <td style={{ color: 'var(--text-muted)' }}>{u.display_name || u.username}</td>
+                          <td>
+                            <span style={{
+                              fontSize: '0.7rem', fontWeight: 700, padding: '2px 8px', borderRadius: '12px', textTransform: 'uppercase' as const,
+                              background: u.role === 'admin' ? 'rgba(251,191,36,0.15)' : 'rgba(52,211,153,0.12)',
+                              color: u.role === 'admin' ? '#fbbf24' : '#34d399',
+                              border: `1px solid ${u.role === 'admin' ? 'rgba(251,191,36,0.3)' : 'rgba(52,211,153,0.25)'}`
+                            }}>{u.role}</span>
+                          </td>
+                          <td>
+                            <span style={{
+                              fontSize: '0.75rem', fontWeight: 600, padding: '3px 10px', borderRadius: '12px',
+                              background: u.active ? 'rgba(16,185,129,0.12)' : 'rgba(239,68,68,0.1)',
+                              color: u.active ? '#10b981' : '#ef4444',
+                              border: `1px solid ${u.active ? 'rgba(16,185,129,0.25)' : 'rgba(239,68,68,0.2)'}`
+                            }}>{u.active ? 'Active' : 'Inactive'}</span>
+                          </td>
+                          <td style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>{u.created_at ? new Date(u.created_at).toLocaleDateString() : '—'}</td>
+                          <td style={{ textAlign: 'right', paddingRight: '12px' }} onClick={e => e.stopPropagation()}>
+                            <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end', alignItems: 'center' }}>
+                              <button
+                                className="btn btn-secondary"
+                                style={{ padding: '4px 10px', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '4px',
+                                  color: u.active ? 'var(--warning)' : 'var(--success)' }}
+                                onClick={() => handleToggleUserStatus(u)}
+                                disabled={u.id === currentUser.id}
+                                title={u.id === currentUser.id ? 'Cannot deactivate yourself' : (u.active ? 'Deactivate' : 'Activate')}
+                              >
+                                {u.active ? <Lock size={12} /> : <Unlock size={12} />}
+                                {u.active ? 'Deactivate' : 'Activate'}
+                              </button>
+                              <button
+                                className="btn btn-secondary"
+                                style={{ padding: '4px 10px', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '4px' }}
+                                onClick={() => { setResetPwdTarget(u); setResetPwdValue(''); }}
+                              >
+                                <Key size={12} /> Reset Pwd
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                      {(() => {
+                        const q = adminUserSearch.trim().toLowerCase();
+                        const filtered = q ? adminUsers.filter(u =>
+                          u.username.toLowerCase().includes(q) ||
+                          (u.display_name || '').toLowerCase().includes(q) ||
+                          u.role.toLowerCase().includes(q)
+                        ) : adminUsers;
+                        if (filtered.length > 0) return null;
+                        return (
+                          <tr><td colSpan={6} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>
+                            {q ? `No users matching "${adminUserSearch}"` : 'No users found'}
+                          </td></tr>
+                        );
+                      })()}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Add User Modal */}
+        {showAddUserModal && (
+          <div className="modal-overlay" onClick={() => setShowAddUserModal(false)}>
+            <div className="modal-container" onClick={e => e.stopPropagation()} style={{ maxWidth: '460px' }}>
+              <div style={{ marginBottom: '20px' }}>
+                <div style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-main)' }}>Add New User</div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '2px' }}>Create a new account with login credentials</div>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Username *</label>
+                  <input className="form-input" placeholder="e.g. john.doe" value={newUserForm.username}
+                    onChange={e => setNewUserForm(f => ({ ...f, username: e.target.value }))} />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Password * (min 6 chars)</label>
+                  <div style={{ position: 'relative' }}>
+                    <input className="form-input" type={showNewUserPwd ? 'text' : 'password'} placeholder="Temporary password" value={newUserForm.password}
+                      onChange={e => setNewUserForm(f => ({ ...f, password: e.target.value }))} style={{ paddingRight: '44px' }} />
+                    <button type="button" onClick={() => setShowNewUserPwd(v => !v)} title={showNewUserPwd ? 'Hide' : 'Show'}
+                      style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', padding: '4px' }}>
+                      {showNewUserPwd ? <EyeOff size={14} /> : <Eye size={14} />}
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Display Name</label>
+                  <input className="form-input" placeholder="Full name (optional)" value={newUserForm.display_name}
+                    onChange={e => setNewUserForm(f => ({ ...f, display_name: e.target.value }))} />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Role</label>
+                  <select className="form-input" value={newUserForm.role} onChange={e => setNewUserForm(f => ({ ...f, role: e.target.value }))}>
+                    <option value="user">User</option>
+                    <option value="admin">Admin</option>
+                    <option value="service">Service</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>SSO / DB Token (optional)</label>
+                  <input className="form-input" placeholder="Token for database authentication" value={newUserForm.sso_token}
+                    onChange={e => setNewUserForm(f => ({ ...f, sso_token: e.target.value }))} />
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: '10px', marginTop: '22px', justifyContent: 'flex-end' }}>
+                <button className="btn btn-secondary" onClick={() => { setShowAddUserModal(false); setShowNewUserPwd(false); }}>Cancel</button>
+                <button className="btn btn-primary" onClick={handleAddUser} disabled={newUserSaving}
+                  style={{ minWidth: '120px', display: 'flex', alignItems: 'center', gap: '6px', justifyContent: 'center' }}>
+                  {newUserSaving ? <><RefreshCw size={13} style={{ animation: 'spin 1s linear infinite' }} /> Creating...</> : <><Plus size={13} /> Create User</>}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Reset Password Modal */}
+        {resetPwdTarget && (
+          <div className="modal-overlay" onClick={() => setResetPwdTarget(null)}>
+            <div className="modal-container" onClick={e => e.stopPropagation()} style={{ maxWidth: '400px' }}>
+              <div style={{ marginBottom: '18px' }}>
+                <div style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-main)' }}>Reset Password</div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                  Set a new password for <strong style={{ color: 'var(--accent-light)' }}>{resetPwdTarget.username}</strong>
+                </div>
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>New Password (min 6 chars)</label>
+                <div style={{ position: 'relative' }}>
+                  <input className="form-input" type={showResetPwd ? 'text' : 'password'} placeholder="Enter new password" value={resetPwdValue}
+                    onChange={e => setResetPwdValue(e.target.value)}
+                    style={{ paddingRight: '44px', borderColor: resetPwdValue && resetPwdValue.length < 6 ? '#ef4444' : undefined }} />
+                  <button type="button" onClick={() => setShowResetPwd(v => !v)} title={showResetPwd ? 'Hide' : 'Show'}
+                    style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', padding: '4px' }}>
+                    {showResetPwd ? <EyeOff size={14} /> : <Eye size={14} />}
+                  </button>
+                </div>
+                {resetPwdValue && resetPwdValue.length < 6 && (
+                  <div style={{ fontSize: '0.72rem', color: '#ef4444', marginTop: '4px' }}>Must be at least 6 characters</div>
+                )}
+              </div>
+              <div style={{ display: 'flex', gap: '10px', marginTop: '20px', justifyContent: 'flex-end' }}>
+                <button className="btn btn-secondary" onClick={() => { setResetPwdTarget(null); setResetPwdValue(''); setShowResetPwd(false); }}>Cancel</button>
+                <button className="btn btn-primary" onClick={handleResetPassword} disabled={resetPwdSaving || resetPwdValue.length < 6}
+                  style={{ minWidth: '120px', display: 'flex', alignItems: 'center', gap: '6px', justifyContent: 'center', background: 'rgba(239,68,68,0.85)', border: 'none' }}>
+                  {resetPwdSaving ? <><RefreshCw size={13} style={{ animation: 'spin 1s linear infinite' }} /> Saving...</> : <><Key size={13} /> Reset Password</>}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Projects Dashboard Page */}
         {page === 'projects' && (
           <>
@@ -1213,10 +2353,12 @@ export default function App() {
                   value={projectSearch}
                   onChange={(e) => setProjectSearch(e.target.value)}
                 />
-                <button className="btn btn-primary" onClick={() => { setIsEditingProject(false); setNewProject({ name: '', description: '' }); setShowProjectModal(true); }}>
-                  <Plus size={16} />
-                  <span>New Project</span>
-                </button>
+                {currentUser?.role === 'admin' && (
+                  <button className="btn btn-primary" onClick={() => { setIsEditingProject(false); setNewProject({ name: '', description: '' }); setShowProjectModal(true); }}>
+                    <Plus size={16} />
+                    <span>New Project</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1224,12 +2366,57 @@ export default function App() {
               <table className="run-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
                 <thead>
                   <tr>
-                    <th>Project Name</th>
-                    <th>Description</th>
-                    <th>Created At</th>
-                    <th>Updated At</th>
-                    <th style={{ width: '100px' }}>Status</th>
-                    <th style={{ width: '120px', textAlign: 'right' }}>Actions</th>
+                    <th 
+                      style={{ cursor: 'pointer', userSelect: 'none' }}
+                      onClick={(e) => { e.stopPropagation(); handleToggleProjectSort('name'); }}
+                      title="Click to sort by Project Name"
+                    >
+                      Project Name
+                      <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: projectSort.startsWith('name') ? 1 : 0.3 }}>
+                        {getProjectSortIndicator('name', projectSort)}
+                      </span>
+                    </th>
+                    <th 
+                      style={{ cursor: 'pointer', userSelect: 'none' }}
+                      onClick={(e) => { e.stopPropagation(); handleToggleProjectSort('desc'); }}
+                      title="Click to sort by Description"
+                    >
+                      Description
+                      <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: projectSort.startsWith('desc') ? 1 : 0.3 }}>
+                        {getProjectSortIndicator('desc', projectSort)}
+                      </span>
+                    </th>
+                    <th 
+                      style={{ cursor: 'pointer', userSelect: 'none' }}
+                      onClick={(e) => { e.stopPropagation(); handleToggleProjectSort('created'); }}
+                      title="Click to sort by Creation date"
+                    >
+                      Created At
+                      <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: projectSort.startsWith('created') ? 1 : 0.3 }}>
+                        {getProjectSortIndicator('created', projectSort)}
+                      </span>
+                    </th>
+                    <th 
+                      style={{ cursor: 'pointer', userSelect: 'none' }}
+                      onClick={(e) => { e.stopPropagation(); handleToggleProjectSort('updated'); }}
+                      title="Click to sort by Update date"
+                    >
+                      Updated At
+                      <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: projectSort.startsWith('updated') ? 1 : 0.3 }}>
+                        {getProjectSortIndicator('updated', projectSort)}
+                      </span>
+                    </th>
+                    <th 
+                      style={{ width: '100px', cursor: 'pointer', userSelect: 'none' }}
+                      onClick={(e) => { e.stopPropagation(); handleToggleProjectSort('status'); }}
+                      title="Click to sort by Activation status"
+                    >
+                      Status
+                      <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: projectSort.startsWith('status') ? 1 : 0.3 }}>
+                        {getProjectSortIndicator('status', projectSort)}
+                      </span>
+                    </th>
+                    {currentUser?.role === 'admin' && <th style={{ width: '120px', textAlign: 'right' }}>Actions</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -1244,38 +2431,46 @@ export default function App() {
                       <td>{new Date(project.created_at).toLocaleString()}</td>
                       <td>{project.updated_at ? new Date(project.updated_at).toLocaleString() : '—'}</td>
                       <td>
-                        <button
-                          className={`badge ${project.active === 1 ? 'badge-completed' : 'badge-failed'}`}
-                          style={{ border: 'none', cursor: 'pointer' }}
-                          onClick={(e) => handleToggleActiveProject(project, e)}
-                          title="Toggle active status"
-                        >
-                          {project.active === 1 ? 'Active' : 'Inactive'}
-                        </button>
-                      </td>
-                      <td style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
-                        <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
-                          <button 
-                            className="btn btn-secondary"
-                            style={{ padding: '4px 8px', fontSize: '0.75rem' }}
-                            onClick={(e) => handleEditProjectClick(project, e)}
+                        {currentUser?.role === 'admin' ? (
+                          <button
+                            className={`badge ${project.active === 1 ? 'badge-completed' : 'badge-failed'}`}
+                            style={{ border: 'none', cursor: 'pointer' }}
+                            onClick={(e) => handleToggleActiveProject(project, e)}
+                            title="Toggle active status"
                           >
-                            Edit
+                            {project.active === 1 ? 'Active' : 'Inactive'}
                           </button>
-                          <button 
-                            className="btn btn-danger"
-                            style={{ padding: '4px 8px', fontSize: '0.75rem', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.2)' }}
-                            onClick={(e) => handleDeleteProject(project.id, e)}
-                          >
-                            Delete
-                          </button>
-                        </div>
+                        ) : (
+                          <span className={`badge ${project.active === 1 ? 'badge-completed' : 'badge-failed'}`}>
+                            {project.active === 1 ? 'Active' : 'Inactive'}
+                          </span>
+                        )}
                       </td>
+                      {currentUser?.role === 'admin' && (
+                        <td style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
+                          <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+                            <button 
+                              className="btn btn-secondary"
+                              style={{ padding: '4px 8px', fontSize: '0.75rem' }}
+                              onClick={(e) => handleEditProjectClick(project, e)}
+                            >
+                              Edit
+                            </button>
+                            <button 
+                              className="btn btn-danger"
+                              style={{ padding: '4px 8px', fontSize: '0.75rem', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.2)' }}
+                              onClick={(e) => handleDeleteProject(project.id, e)}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   ))}
                   {filteredProjects.length === 0 && (
                     <tr>
-                      <td colSpan={5} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
+                      <td colSpan={currentUser?.role === 'admin' ? 6 : 5} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
                         <Folder size={32} style={{ opacity: 0.3, marginBottom: '8px' }} />
                         <p>No projects found matching the criteria.</p>
                       </td>
@@ -1311,7 +2506,7 @@ export default function App() {
                 />
                 <select
                   className="form-select"
-                  style={{ height: '32px', padding: '4px 10px', fontSize: '0.8rem', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', color: 'var(--text-main)', borderRadius: '6px' }}
+                  style={{ width: '140px', height: '32px', padding: '4px 8px', fontSize: '0.8rem' }}
                   value={workflowSort}
                   onChange={(e) => setWorkflowSort(e.target.value)}
                 >
@@ -1320,10 +2515,12 @@ export default function App() {
                   <option value="name-asc">Name: A-Z</option>
                   <option value="name-desc">Name: Z-A</option>
                 </select>
-                <button className="btn btn-primary" onClick={() => setShowWorkflowModal(true)}>
-                  <Plus size={18} />
-                  <span>New Workflow</span>
-                </button>
+                {currentUser?.role === 'admin' && (
+                  <button className="btn btn-primary" style={{ whiteSpace: 'nowrap', flexShrink: 0 }} onClick={() => setShowWorkflowModal(true)}>
+                    <Plus size={18} />
+                    <span>New Workflow</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1424,21 +2621,25 @@ export default function App() {
                                   <Settings size={13} />
                                   <span>Config</span>
                                 </button>
-                                <button 
-                                  className="btn btn-secondary" 
-                                  style={{ padding: '6px', width: '32px', height: '32px', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'rgba(255, 255, 255, 0.04)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}
-                                  onClick={(e) => { e.stopPropagation(); handleDuplicateWorkflow(w.id, e); }}
-                                  title="Duplicate Workflow"
-                                >
-                                  <Copy size={13} />
-                                </button>
-                                <button 
-                                  className="btn btn-danger" 
-                                  style={{ padding: '6px', width: '32px', height: '32px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                                  onClick={(e) => { e.stopPropagation(); handleDeleteWorkflow(w.id, e); }}
-                                >
-                                  <Trash2 size={14} />
-                                </button>
+                                {currentUser?.role === 'admin' && (
+                                  <button 
+                                    className="btn btn-secondary" 
+                                    style={{ padding: '6px', width: '32px', height: '32px', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'rgba(255, 255, 255, 0.04)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}
+                                    onClick={(e) => { e.stopPropagation(); handleDuplicateWorkflow(w.id, e); }}
+                                    title="Duplicate Workflow"
+                                  >
+                                    <Copy size={13} />
+                                  </button>
+                                )}
+                                {currentUser?.role === 'admin' && (
+                                  <button 
+                                    className="btn btn-danger" 
+                                    style={{ padding: '6px', width: '32px', height: '32px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                                    onClick={(e) => { e.stopPropagation(); handleDeleteWorkflow(w.id, e); }}
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                )}
                               </div>
 
                               <span style={{ fontSize: '0.78rem', color: 'var(--accent-light)', fontWeight: 600, marginLeft: '8px', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }} onClick={() => handleSelectWorkflow(w)}>
@@ -1693,7 +2894,21 @@ export default function App() {
                 </button>
                 <div>
                   <h1 className="page-title">
-                    {showAuditLog ? 'Audit Log — Deleted Runs' : (activeWorkflow ? `"${activeWorkflow.name}" Runs` : 'All Executed Runs')}
+                    {showAuditLog ? (
+                      'Audit Log — Deleted Runs'
+                    ) : activeWorkflow ? (
+                      <span 
+                        style={{ cursor: 'pointer', transition: 'color var(--transition-fast)' }}
+                        onMouseEnter={(e) => e.currentTarget.style.color = 'var(--accent-light)'}
+                        onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-main)'}
+                        onClick={() => handleSelectWorkflow(activeWorkflow)}
+                        title="Go to Canvas Designer"
+                      >
+                        "{activeWorkflow.name}" Runs
+                      </span>
+                    ) : (
+                      'All Executed Runs'
+                    )}
                   </h1>
                   <span className="page-subtitle">{showAuditLog ? 'Archived snapshots of deleted executions' : 'Inspect, re-run or delete execution logs'}</span>
                 </div>
@@ -1720,25 +2935,7 @@ export default function App() {
             <div style={{ padding: '30px', overflowY: 'auto', flex: 1 }}>
               {/* Active Runs Table */}
               {!showAuditLog && (() => {
-                const filteredRuns = runs
-                  .filter((run) => {
-                    const idMatch = run.id.toLowerCase().includes(runSearch.toLowerCase());
-                    const wfMatch = (run.workflow_name || '').toLowerCase().includes(runSearch.toLowerCase());
-                    const statusMatch = (run.status || '').toLowerCase().includes(runSearch.toLowerCase());
-                    return idMatch || wfMatch || statusMatch;
-                  })
-                  .sort((a, b) => {
-                    if (runSort === 'date-desc') {
-                      return new Date(b.started_at).getTime() - new Date(a.started_at).getTime();
-                    } else if (runSort === 'date-asc') {
-                      return new Date(a.started_at).getTime() - new Date(b.started_at).getTime();
-                    } else if (runSort === 'status-asc') {
-                      return (a.status || '').localeCompare(b.status || '');
-                    } else if (runSort === 'status-desc') {
-                      return (b.status || '').localeCompare(a.status || '');
-                    }
-                    return 0;
-                  });
+                const filteredRuns = runs;
 
                 return (
                   <>
@@ -1797,12 +2994,67 @@ export default function App() {
                                 }}
                               />
                             </th>
-                            <th>Run ID & Versions</th>
-                            <th>Workflow</th>
-                            <th>Trigger</th>
-                            <th>Started At</th>
-                            <th>Duration</th>
-                            <th>Status</th>
+                            <th 
+                               style={{ cursor: 'pointer', userSelect: 'none' }} 
+                               onClick={() => handleToggleRunSort('run')}
+                               title="Click to sort by Run ID"
+                             >
+                               Run ID & Versions
+                               <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: runSort.startsWith('run') ? 1 : 0.3 }}>
+                                 {getSortIndicator('run', runSort)}
+                               </span>
+                             </th>
+                            <th 
+                              style={{ cursor: 'pointer', userSelect: 'none' }} 
+                              onClick={() => handleToggleRunSort('workflow')}
+                              title="Click to sort by Workflow name"
+                            >
+                              Workflow
+                              <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: runSort.startsWith('workflow') ? 1 : 0.3 }}>
+                                {getSortIndicator('workflow', runSort)}
+                              </span>
+                            </th>
+                             <th 
+                               style={{ cursor: 'pointer', userSelect: 'none' }} 
+                               onClick={() => handleToggleRunSort('trigger')}
+                               title="Click to sort by Trigger type"
+                             >
+                               Trigger
+                               <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: runSort.startsWith('trigger') ? 1 : 0.3 }}>
+                                 {getSortIndicator('trigger', runSort)}
+                               </span>
+                             </th>
+                            <th style={{ fontSize: '0.8rem' }}>Triggered By</th>
+                            <th 
+                              style={{ cursor: 'pointer', userSelect: 'none' }} 
+                              onClick={() => handleToggleRunSort('date')}
+                              title="Click to sort by Start date"
+                            >
+                              Started At
+                              <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: runSort.startsWith('date') ? 1 : 0.3 }}>
+                                {getSortIndicator('date', runSort)}
+                              </span>
+                            </th>
+                             <th 
+                               style={{ cursor: 'pointer', userSelect: 'none' }} 
+                               onClick={() => handleToggleRunSort('duration')}
+                               title="Click to sort by Duration"
+                             >
+                               Duration
+                               <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: runSort.startsWith('duration') ? 1 : 0.3 }}>
+                                 {getSortIndicator('duration', runSort)}
+                               </span>
+                             </th>
+                            <th 
+                              style={{ cursor: 'pointer', userSelect: 'none' }} 
+                              onClick={() => handleToggleRunSort('status')}
+                              title="Click to sort by Status"
+                            >
+                              Status
+                              <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: runSort.startsWith('status') ? 1 : 0.3 }}>
+                                {getSortIndicator('status', runSort)}
+                              </span>
+                            </th>
                             <th style={{ textAlign: 'right', paddingRight: '16px' }}>Actions</th>
                           </tr>
                         </thead>
@@ -1827,12 +3079,19 @@ export default function App() {
                                     }}
                                   />
                                 </td>
-                                <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.78rem', color: 'var(--accent-light)' }}>
+                                <td title={run.id} style={{ fontFamily: 'var(--font-mono)', fontSize: '0.78rem', color: 'var(--accent-light)' }}>
                                   <div>{run.id.slice(0, 8)}...</div>
                                   <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', marginTop: '2px' }}>
                                     W-v{run.workflow_version || 1} | Run-v{run.run_version || 1}
                                   </div>
-                                  {isRerun && <div style={{ fontSize: '0.65rem', color: 'var(--warning)', marginTop: '2px' }}>↩ Re-run of {String(run.trigger_data._rerunOf).slice(0, 8)}</div>}
+                                  {isRerun && (
+                                    <div 
+                                      title={String(run.trigger_data._rerunOf)} 
+                                      style={{ fontSize: '0.65rem', color: 'var(--warning)', marginTop: '2px' }}
+                                    >
+                                      ↩ Re-run of {String(run.trigger_data._rerunOf).slice(0, 8)}
+                                    </div>
+                                  )}
                                 </td>
                                 <td><span style={{ fontWeight: 600 }}>{run.workflow_name}</span></td>
                                 <td>
@@ -1842,20 +3101,25 @@ export default function App() {
                                     </span>
                                   ) : 'Manual'}
                                 </td>
+                                <td style={{ fontSize: '0.78rem', color: run.triggered_by ? 'var(--accent-light)' : 'var(--text-dark)', fontFamily: run.triggered_by ? 'var(--font-mono)' : undefined }}>
+                                  {run.triggered_by || <span style={{ color: 'var(--text-dark)', fontStyle: 'italic' }}>—</span>}
+                                </td>
                                 <td style={{ fontSize: '0.82rem' }}>{started.toLocaleString()}</td>
                                 <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.82rem' }}>{duration}</td>
                                 <td><span className={`badge badge-${run.status}`}>{run.status}</span></td>
                                 <td style={{ textAlign: 'right', paddingRight: '12px' }}>
                                   <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }} onClick={(e) => e.stopPropagation()}>
-                                    <button
-                                      title="Re-run with current workflow definition"
-                                      className="btn btn-secondary"
-                                      style={{ padding: '5px 10px', fontSize: '0.72rem', gap: '4px', color: 'var(--success)', borderColor: 'rgba(16,185,129,0.3)' }}
-                                      onClick={(e) => handleRerunRun(run, e)}
-                                    >
-                                      <RotateCcw size={12} />
-                                      Re-run
-                                    </button>
+                                    {run.status === 'failed' && (
+                                      <button
+                                        title="Re-run with current workflow definition"
+                                        className="btn btn-secondary"
+                                        style={{ padding: '5px 10px', fontSize: '0.72rem', gap: '4px', color: 'var(--success)', borderColor: 'rgba(16,185,129,0.3)' }}
+                                        onClick={(e) => handleRerunRun(run, e)}
+                                      >
+                                        <RotateCcw size={12} />
+                                        Re-run
+                                      </button>
+                                    )}
                                     <button
                                       title="Delete and archive this run to audit log"
                                       className="btn btn-secondary"
@@ -1882,6 +3146,73 @@ export default function App() {
                         </tbody>
                       </table>
                     </div>
+                    {/* Pagination Controls */}
+                    {runsTotal > 0 && (
+                      <div className="pagination-container">
+                        <div className="pagination-info">
+                          Showing {Math.min((runsPage - 1) * runsLimit + 1, runsTotal)}â€“{Math.min(runsPage * runsLimit, runsTotal)} of {runsTotal} runs
+                        </div>
+                        <div className="pagination-controls">
+                          <button 
+                            className="pagination-btn" 
+                            disabled={runsPage === 1} 
+                            onClick={() => setRunsPage(prev => Math.max(prev - 1, 1))}
+                          >
+                            <ChevronLeft size={14} />
+                          </button>
+                          
+                          {/* Render page numbers dynamically */}
+                          {(() => {
+                            const totalPages = Math.ceil(runsTotal / runsLimit);
+                            const pages = [];
+                            const maxPagesToShow = 5;
+                            let startPage = Math.max(1, runsPage - Math.floor(maxPagesToShow / 2));
+                            let endPage = Math.min(totalPages, startPage + maxPagesToShow - 1);
+                            
+                            if (endPage - startPage + 1 < maxPagesToShow) {
+                              startPage = Math.max(1, endPage - maxPagesToShow + 1);
+                            }
+                            
+                            for (let p = startPage; p <= endPage; p++) {
+                              pages.push(
+                                <button
+                                  key={p}
+                                  className={`pagination-btn ${runsPage === p ? 'active' : ''}`}
+                                  onClick={() => setRunsPage(p)}
+                                >
+                                  {p}
+                                </button>
+                              );
+                            }
+                            return pages;
+                          })()}
+
+                          <button 
+                            className="pagination-btn" 
+                            disabled={runsPage >= Math.ceil(runsTotal / runsLimit)} 
+                            onClick={() => setRunsPage(prev => Math.min(prev + 1, Math.ceil(runsTotal / runsLimit)))}
+                          >
+                            <ChevronRight size={14} />
+                          </button>
+                        </div>
+                        <div className="pagination-select-container">
+                          <span>Show</span>
+                          <select 
+                            className="pagination-select" 
+                            value={runsLimit} 
+                            onChange={(e) => {
+                              setRunsLimit(Number(e.target.value));
+                              setRunsPage(1);
+                            }}
+                          >
+                            <option value={20}>20</option>
+                            <option value={50}>50</option>
+                            <option value={100}>100</option>
+                          </select>
+                          <span>per page</span>
+                        </div>
+                      </div>
+                    )}
                   </>
                 );
               })()}
@@ -1889,11 +3220,40 @@ export default function App() {
               {/* Audit Log Table */}
               {showAuditLog && (
                 <div>
+                  {/* Search and Sort Bar */}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '16px', marginBottom: '16px', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+                      <input
+                        type="text"
+                        placeholder="Search audit logs by ID, workflow or reason..."
+                        className="form-input"
+                        style={{ width: '320px', padding: '6px 12px', fontSize: '0.8rem', height: '32px' }}
+                        value={auditSearch}
+                        onChange={(e) => setAuditSearch(e.target.value)}
+                      />
+                      <select
+                        className="form-select"
+                        style={{ height: '32px', padding: '4px 10px', fontSize: '0.8rem', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', color: 'var(--text-main)', borderRadius: '6px' }}
+                        value={auditSort}
+                        onChange={(e) => setAuditSort(e.target.value)}
+                      >
+                        <option value="deleted-desc">Deleted: Newest First</option>
+                        <option value="deleted-asc">Deleted: Oldest First</option>
+                        <option value="workflow-asc">Workflow: A-Z</option>
+                        <option value="workflow-desc">Workflow: Z-A</option>
+                        <option value="status-asc">Original Status: A-Z</option>
+                        <option value="status-desc">Original Status: Z-A</option>
+                        <option value="project-asc">Project: A-Z</option>
+                        <option value="project-desc">Project: Z-A</option>
+                      </select>
+                    </div>
+                  </div>
+
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
                     <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                      {auditLogs.length} archived deletion record{auditLogs.length !== 1 ? 's' : ''}
+                      {auditTotal} archived deletion record{auditTotal !== 1 ? 's' : ''}
                     </div>
-                    {auditLogs.length > 0 && (
+                    {auditLogs.length > 0 && currentUser?.role === 'admin' && (
                       <button
                         className="btn btn-secondary"
                         style={{ fontSize: '0.75rem', color: 'var(--danger)', borderColor: 'rgba(239,68,68,0.3)', gap: '5px' }}
@@ -1903,6 +3263,8 @@ export default function App() {
                           async () => {
                             await axios.delete('/api/runs/audit');
                             setAuditLogs([]);
+                            setAuditTotal(0);
+                            setAuditPage(1);
                             showToast('Audit log cleared.', 'success');
                           },
                           'Clear All'
@@ -1915,27 +3277,103 @@ export default function App() {
                     <table className="run-table">
                       <thead>
                         <tr>
-                          <th>Original Run ID</th>
-                          <th>Workflow</th>
-                          <th>Project</th>
-                          <th>Status</th>
-                          <th style={{ textAlign: 'center' }}>Steps</th>
-                          <th>Originally Started</th>
-                          <th>Deleted At</th>
-                          <th>Reason</th>
+                          <th 
+                            style={{ cursor: 'pointer', userSelect: 'none' }} 
+                            onClick={() => handleToggleAuditSort('run')}
+                            title="Click to sort by Run ID"
+                          >
+                            Original Run ID
+                            <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: auditSort.startsWith('run') ? 1 : 0.3 }}>
+                              {getAuditSortIndicator('run', auditSort)}
+                            </span>
+                          </th>
+                          <th 
+                            style={{ cursor: 'pointer', userSelect: 'none' }} 
+                            onClick={() => handleToggleAuditSort('workflow')}
+                            title="Click to sort by Workflow name"
+                          >
+                            Workflow
+                            <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: auditSort.startsWith('workflow') ? 1 : 0.3 }}>
+                              {getAuditSortIndicator('workflow', auditSort)}
+                            </span>
+                          </th>
+                          <th 
+                            style={{ cursor: 'pointer', userSelect: 'none' }} 
+                            onClick={() => handleToggleAuditSort('project')}
+                            title="Click to sort by Project name"
+                          >
+                            Project
+                            <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: auditSort.startsWith('project') ? 1 : 0.3 }}>
+                              {getAuditSortIndicator('project', auditSort)}
+                            </span>
+                          </th>
+                          <th 
+                            style={{ cursor: 'pointer', userSelect: 'none' }} 
+                            onClick={() => handleToggleAuditSort('status')}
+                            title="Click to sort by Status"
+                          >
+                            Status
+                            <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: auditSort.startsWith('status') ? 1 : 0.3 }}>
+                              {getAuditSortIndicator('status', auditSort)}
+                            </span>
+                          </th>
+                           <th 
+                             style={{ cursor: 'pointer', userSelect: 'none', textAlign: 'center' }} 
+                             onClick={() => handleToggleAuditSort('steps')}
+                             title="Click to sort by Steps count"
+                           >
+                             Steps
+                             <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: auditSort.startsWith('steps') ? 1 : 0.3 }}>
+                               {getAuditSortIndicator('steps', auditSort)}
+                             </span>
+                           </th>
+                           <th 
+                             style={{ cursor: 'pointer', userSelect: 'none' }} 
+                             onClick={() => handleToggleAuditSort('started')}
+                             title="Click to sort by Original Start date"
+                           >
+                             Originally Started
+                             <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: auditSort.startsWith('started') ? 1 : 0.3 }}>
+                               {getAuditSortIndicator('started', auditSort)}
+                             </span>
+                           </th>
+                          <th 
+                            style={{ cursor: 'pointer', userSelect: 'none' }} 
+                            onClick={() => handleToggleAuditSort('deleted')}
+                            title="Click to sort by Deletion date"
+                          >
+                            Deleted At
+                            <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: auditSort.startsWith('deleted') ? 1 : 0.3 }}>
+                              {getAuditSortIndicator('deleted', auditSort)}
+                            </span>
+                          </th>
+                          <th 
+                             style={{ cursor: 'pointer', userSelect: 'none' }} 
+                             onClick={() => handleToggleAuditSort('reason')}
+                             title="Click to sort by Deletion reason"
+                           >
+                             Reason
+                             <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: auditSort.startsWith('reason') ? 1 : 0.3 }}>
+                               {getAuditSortIndicator('reason', auditSort)}
+                             </span>
+                           </th>
+                          <th>Triggered By</th>
+                          <th>Deleted By</th>
                         </tr>
                       </thead>
                       <tbody>
                         {auditLogs.map((a: any) => (
                           <tr key={a.id} style={{ opacity: 0.85 }}>
-                            <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.75rem', color: 'var(--text-muted)' }}>{a.original_run_id.slice(0, 16)}...</td>
+                            <td title={a.original_run_id} style={{ fontFamily: 'var(--font-mono)', fontSize: '0.75rem', color: 'var(--text-muted)' }}>{a.original_run_id.slice(0, 16)}...</td>
                             <td><span style={{ fontWeight: 600 }}>{a.workflow_name}</span></td>
                             <td style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>{a.project_name}</td>
                             <td><span className={`badge badge-${a.original_status}`}>{a.original_status}</span></td>
                             <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.82rem', textAlign: 'center' }}>{a.step_count}</td>
-                            <td style={{ fontSize: '0.78rem' }}>{a.original_started_at ? new Date(a.original_started_at).toLocaleString() : '–'}</td>
-                            <td style={{ fontSize: '0.78rem', color: 'var(--warning)' }}>{a.deleted_at ? new Date(a.deleted_at).toLocaleString() : '–'}</td>
+                            <td style={{ fontSize: '0.78rem' }}>{a.original_started_at ? new Date(a.original_started_at).toLocaleString() : 'â€“'}</td>
+                            <td style={{ fontSize: '0.78rem', color: 'var(--warning)' }}>{a.deleted_at ? new Date(a.deleted_at).toLocaleString() : 'â€“'}</td>
                             <td style={{ fontSize: '0.75rem', color: 'var(--text-muted)', maxWidth: '160px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.deleted_reason}</td>
+                            <td style={{ fontSize: '0.78rem', color: a.triggered_by ? 'var(--accent-light)' : 'var(--text-dark)', fontFamily: 'var(--font-mono)' }}>{a.triggered_by || '—'}</td>
+                            <td style={{ fontSize: '0.78rem', color: a.deleted_by ? 'var(--warning)' : 'var(--text-dark)', fontFamily: 'var(--font-mono)' }}>{a.deleted_by || '—'}</td>
                           </tr>
                         ))}
                         {auditLogs.length === 0 && (
@@ -1950,6 +3388,73 @@ export default function App() {
                       </tbody>
                     </table>
                   </div>
+                  {/* Audit Pagination Controls */}
+                  {auditTotal > 0 && (
+                    <div className="pagination-container">
+                      <div className="pagination-info">
+                        Showing {Math.min((auditPage - 1) * auditLimit + 1, auditTotal)}â€“{Math.min(auditPage * auditLimit, auditTotal)} of {auditTotal} archived records
+                      </div>
+                      <div className="pagination-controls">
+                        <button 
+                          className="pagination-btn" 
+                          disabled={auditPage === 1} 
+                          onClick={() => setAuditPage(prev => Math.max(prev - 1, 1))}
+                        >
+                          <ChevronLeft size={14} />
+                        </button>
+                        
+                        {/* Render page numbers dynamically */}
+                        {(() => {
+                          const totalPages = Math.ceil(auditTotal / auditLimit);
+                          const pages = [];
+                          const maxPagesToShow = 5;
+                          let startPage = Math.max(1, auditPage - Math.floor(maxPagesToShow / 2));
+                          let endPage = Math.min(totalPages, startPage + maxPagesToShow - 1);
+                          
+                          if (endPage - startPage + 1 < maxPagesToShow) {
+                            startPage = Math.max(1, endPage - maxPagesToShow + 1);
+                          }
+                          
+                          for (let p = startPage; p <= endPage; p++) {
+                            pages.push(
+                              <button
+                                key={p}
+                                className={`pagination-btn ${auditPage === p ? 'active' : ''}`}
+                                onClick={() => setAuditPage(p)}
+                              >
+                                {p}
+                              </button>
+                            );
+                          }
+                          return pages;
+                        })()}
+
+                        <button 
+                          className="pagination-btn" 
+                          disabled={auditPage >= Math.ceil(auditTotal / auditLimit)} 
+                          onClick={() => setAuditPage(prev => Math.min(prev + 1, Math.ceil(auditTotal / auditLimit)))}
+                        >
+                          <ChevronRight size={14} />
+                        </button>
+                      </div>
+                      <div className="pagination-select-container">
+                        <span>Show</span>
+                        <select 
+                          className="pagination-select" 
+                          value={auditLimit} 
+                          onChange={(e) => {
+                            setAuditLimit(Number(e.target.value));
+                            setAuditPage(1);
+                          }}
+                        >
+                          <option value={20}>20</option>
+                          <option value={50}>50</option>
+                          <option value={100}>100</option>
+                        </select>
+                        <span>per page</span>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -1970,7 +3475,20 @@ export default function App() {
                   </button>
                   <div>
                     <h3 style={{ fontSize: '0.9rem', fontWeight: 600 }}>Run {inspectorRun.id.slice(0, 8)} Details</h3>
-                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Workflow: {inspectorRun.workflow_name}</span>
+                    <span 
+                      style={{ 
+                        fontSize: '0.7rem', 
+                        color: 'var(--text-muted)',
+                        cursor: 'pointer',
+                        transition: 'color var(--transition-fast)'
+                      }}
+                      onMouseEnter={(e) => e.currentTarget.style.color = 'var(--accent-light)'}
+                      onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-muted)'}
+                      onClick={() => handleSelectWorkflow({ id: inspectorRun.workflow_id })}
+                      title="Go to Canvas Designer"
+                    >
+                      Workflow: <span style={{ textDecoration: 'underline', fontWeight: 600 }}>{inspectorRun.workflow_name}</span>
+                    </span>
                   </div>
                 </div>
 
@@ -2005,7 +3523,8 @@ export default function App() {
                     onClick={async () => {
                       try {
                         showToast('Starting re-run...', 'info');
-                        const res = await axios.post(`/api/runs/${inspectorRun.id}/rerun`);
+                        const headers = currentUser?.sso_token ? { Authorization: `Bearer ${currentUser.sso_token}` } : undefined;
+                        const res = await axios.post(`/api/runs/${inspectorRun.id}/rerun`, {}, { headers });
                         showToast(`Re-run started: ${res.data.newRunId.slice(0, 8)}...`, 'success');
                         setTimeout(() => handleViewRunInspector(res.data.newRunId), 900);
                       } catch (err: any) {
@@ -2085,7 +3604,7 @@ export default function App() {
                             const ms = new Date(last).getTime() - new Date(first).getTime();
                             return ms > 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
                           }
-                          return '–';
+                          return 'â€“';
                         })()}
                       </span>
                     </div>
@@ -2125,7 +3644,7 @@ export default function App() {
                       const started = exec.started_at ? new Date(exec.started_at) : null;
                       const completed = exec.completed_at ? new Date(exec.completed_at) : null;
                       const durationMs = started && completed ? completed.getTime() - started.getTime() : null;
-                      const durationStr = durationMs !== null ? (durationMs > 1000 ? `${(durationMs / 1000).toFixed(2)}s` : `${durationMs}ms`) : '–';
+                      const durationStr = durationMs !== null ? (durationMs > 1000 ? `${(durationMs / 1000).toFixed(2)}s` : `${durationMs}ms`) : 'â€“';
                       const isExpanded = expandedExecId === exec.id || expandedExecId === 'all';
 
                       // Safe string coercions — prevent React error #31 (objects rendered as children)
@@ -2154,7 +3673,7 @@ export default function App() {
 
                       const statusColor = exec.status === 'completed' ? 'var(--success)' : exec.status === 'failed' ? 'var(--danger)' : 'var(--warning)';
                       const statusBg = exec.status === 'completed' ? 'rgba(16,185,129,0.12)' : exec.status === 'failed' ? 'rgba(239,68,68,0.12)' : 'rgba(245,158,11,0.12)';
-                      const statusIcon = exec.status === 'completed' ? '✓' : exec.status === 'failed' ? '✕' : '⏳';
+                      const statusIcon = exec.status === 'completed' ? 'âœ“' : exec.status === 'failed' ? 'âœ•' : 'â³';
 
                       const typeColors: Record<string, string> = {
                         api: '#818cf8', auth: '#facc15', condition: '#f59e0b', loop: '#f472b6',
@@ -2269,7 +3788,7 @@ export default function App() {
                                   <div>
                                     <span style={{ fontSize: '0.65rem', color: 'var(--text-dark)', textTransform: 'uppercase' }}>Started At</span>
                                     <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-                                      {started ? started.toLocaleTimeString() : '–'}
+                                      {started ? started.toLocaleTimeString() : 'â€“'}
                                     </div>
                                   </div>
                                   <div>
@@ -2515,6 +4034,36 @@ export default function App() {
                         onChange={(e) => setEditingConfigWf({ ...editingConfigWf, name: e.target.value })}
                         placeholder="E.g., Synced Lead Pipeline"
                       />
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span>Automation Activation Status</span>
+                        <span className={`badge badge-${editingConfigWf.active === 1 ? 'completed' : 'failed'}`} style={{ fontSize: '0.7rem', padding: '2px 8px' }}>
+                          {editingConfigWf.active === 1 ? 'Active / Running' : 'Inactive / Stopped'}
+                        </span>
+                      </label>
+                      <div style={{ display: 'flex', gap: '10px', marginTop: '6px' }}>
+                        <button
+                          type="button"
+                          className={`btn ${editingConfigWf.active === 1 ? 'btn-primary' : 'btn-secondary'}`}
+                          style={{ flex: 1, gap: '6px', height: '36px', borderColor: editingConfigWf.active === 1 ? 'var(--success)' : undefined }}
+                          onClick={() => setEditingConfigWf({ ...editingConfigWf, active: 1 })}
+                        >
+                          <Play size={14} /> Start / Activate
+                        </button>
+                        <button
+                          type="button"
+                          className={`btn ${editingConfigWf.active === 0 ? 'btn-danger' : 'btn-secondary'}`}
+                          style={{ flex: 1, gap: '6px', height: '36px', borderColor: editingConfigWf.active === 0 ? 'var(--danger)' : undefined }}
+                          onClick={() => setEditingConfigWf({ ...editingConfigWf, active: 0 })}
+                        >
+                          <Square size={14} /> Stop / Deactivate
+                        </button>
+                      </div>
+                      <span className="page-subtitle" style={{ fontSize: '0.68rem', marginTop: '6px', display: 'block' }}>
+                        Activating this workflow will initialize automatic triggers (timers, watchers, webhooks). Deactivating will stop them.
+                      </span>
                     </div>
 
                     <div className="form-group">
@@ -2838,7 +4387,7 @@ export default function App() {
                         placeholder="alerts@company.com, ops@company.com"
                       />
                       <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block', marginTop: '6px', lineHeight: 1.4 }}>
-                        💡 Enter one or multiple email addresses separated by commas. If a step fails and terminates the run, a simulated failure alert email will be sent and logged in the backend.
+                        ðŸ’¡ Enter one or multiple email addresses separated by commas. If a step fails and terminates the run, a simulated failure alert email will be sent and logged in the backend.
                       </span>
                     </div>
 
@@ -3398,6 +4947,33 @@ export default function App() {
                         required
                       />
                     </div>
+
+                    <div className="form-group">
+                      <label className="form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span>Automation Activation Status</span>
+                        <span className={`badge badge-${editingConfigWf.active === 1 ? 'completed' : 'failed'}`} style={{ fontSize: '0.7rem', padding: '2px 8px' }}>
+                          {editingConfigWf.active === 1 ? 'Active / Running' : 'Inactive / Stopped'}
+                        </span>
+                      </label>
+                      <div style={{ display: 'flex', gap: '10px', marginTop: '6px' }}>
+                        <button
+                          type="button"
+                          className={`btn ${editingConfigWf.active === 1 ? 'btn-primary' : 'btn-secondary'}`}
+                          style={{ flex: 1, gap: '6px', height: '36px', borderColor: editingConfigWf.active === 1 ? 'var(--success)' : undefined }}
+                          onClick={() => setEditingConfigWf({ ...editingConfigWf, active: 1 })}
+                        >
+                          <Play size={14} /> Start / Activate
+                        </button>
+                        <button
+                          type="button"
+                          className={`btn ${editingConfigWf.active === 0 ? 'btn-danger' : 'btn-secondary'}`}
+                          style={{ flex: 1, gap: '6px', height: '36px', borderColor: editingConfigWf.active === 0 ? 'var(--danger)' : undefined }}
+                          onClick={() => setEditingConfigWf({ ...editingConfigWf, active: 0 })}
+                        >
+                          <Square size={14} /> Stop / Deactivate
+                        </button>
+                      </div>
+                    </div>
                     <div className="form-group">
                       <label className="form-label">Trigger Type</label>
                       <select 
@@ -3504,7 +5080,7 @@ export default function App() {
                         <span style={{ fontStyle: 'italic', color: 'var(--text-dark)' }}>No expected input schema defined.</span>
                       )}
                       <span style={{ display: 'block', fontSize: '0.68rem', color: 'var(--text-dark)', marginTop: '4px' }}>
-                        💡 reference fields in steps using <code>{"{{projectInput.key}}"}</code>.
+                        ðŸ’¡ reference fields in steps using <code>{"{{projectInput.key}}"}</code>.
                       </span>
                     </div>
 

@@ -30,6 +30,10 @@ async function triggerWorkflow(workflowId, triggerData, options) {
     if (!workflow) {
         throw new Error('Workflow not found');
     }
+    const allowInactive = options?.allowInactive ?? false;
+    if (workflow.active !== 1 && !allowInactive) {
+        throw new Error(`Workflow is currently inactive and cannot be automatically triggered`);
+    }
     const workflowVersion = options?.workflowVersion ?? workflow.version ?? 1;
     const runVersion = options?.runVersion ?? 1;
     const correlationId = options?.correlationId ?? (0, uuid_1.v4)();
@@ -47,9 +51,12 @@ async function triggerWorkflow(workflowId, triggerData, options) {
         catch { }
     }
     variables = { ...variables, ...(triggerData || {}) };
+    if (options?.userSsoToken) {
+        variables._userSsoToken = options.userSsoToken;
+    }
     // Create workflow run entry
-    await db.run(`INSERT INTO workflow_runs (id, workflow_id, status, trigger_data, workflow_version, run_version, correlation_id, variables, started_at) 
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`, [
+    await db.run(`INSERT INTO workflow_runs (id, workflow_id, status, trigger_data, workflow_version, run_version, correlation_id, variables, triggered_by, started_at) 
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`, [
         runId,
         workflowId,
         'running',
@@ -57,7 +64,8 @@ async function triggerWorkflow(workflowId, triggerData, options) {
         workflowVersion,
         runVersion,
         correlationId,
-        JSON.stringify(variables)
+        JSON.stringify(variables),
+        options?.triggeredBy || null
     ]);
     const nodes = JSON.parse(workflow.nodes);
     const edges = JSON.parse(workflow.edges);

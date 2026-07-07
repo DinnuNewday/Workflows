@@ -69,6 +69,12 @@
   border-color: #cbd5e1;
 }
 
+.light-theme .form-select option,
+.light-theme .form-input option {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+
 .light-theme .node-header {
   border-bottom: 1px solid rgba(15, 23, 42, 0.08) !important;
 }
@@ -231,13 +237,15 @@ button, input, select, textarea {
 
 /* Premium Top Header */
 .top-header {
-  height: 56px;
+  min-height: 56px;
   background: var(--bg-secondary);
   border-bottom: 1px solid var(--border-color);
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 20px;
+  gap: 12px;
+  flex-wrap: wrap;
   z-index: 9;
 }
 
@@ -268,6 +276,7 @@ button, input, select, textarea {
   font-weight: 600;
   font-size: 0.85rem;
   cursor: pointer;
+  white-space: nowrap;
   transition: var(--transition-normal);
   border: 1px solid transparent;
 }
@@ -368,15 +377,19 @@ button, input, select, textarea {
 }
 
 .form-input, .form-select, .form-textarea {
-  background: rgba(0, 0, 0, 0.2);
+  background: var(--bg-tertiary);
   border: 1px solid var(--border-color);
   border-radius: 6px;
   padding: 8px 12px;
   font-size: 0.85rem;
+  color: var(--text-main);
+  width: 100%;
+  box-sizing: border-box;
   transition: var(--transition-fast);
 }
 
-.form-select option {
+.form-select option,
+.form-input option {
   background-color: var(--bg-secondary);
   color: var(--text-main);
 }
@@ -748,4 +761,107 @@ button, input, select, textarea {
   stroke: var(--text-main) !important;
   width: 12px !important;
   height: 12px !important;
+}
+
+/* Pagination Styling */
+.pagination-container {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 16px;
+  padding: 12px 16px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  flex-wrap: wrap;
+  gap: 12px;
+  box-shadow: var(--shadow-sm);
+}
+
+.pagination-info {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pagination-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  border-radius: 6px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  color: var(--text-main);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  user-select: none;
+}
+
+.pagination-btn:hover:not(:disabled) {
+  background: var(--bg-tertiary);
+  border-color: var(--border-hover);
+  color: var(--accent-light);
+}
+
+.pagination-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+  box-shadow: 0 0 10px var(--accent-glow);
+}
+
+.pagination-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.pagination-select-container {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.pagination-select {
+  height: 32px;
+  padding: 0 8px;
+  font-size: 0.8rem;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  color: var(--text-main);
+  border-radius: 6px;
+  outline: none;
+  cursor: pointer;
+  transition: border-color var(--transition-fast);
+}
+
+.pagination-select option {
+  background-color: var(--bg-secondary);
+  color: var(--text-main);
+}
+
+.light-theme .pagination-select {
+  background: #ffffff;
+  color: #0f172a;
+  border-color: #cbd5e1;
+}
+
+.light-theme .pagination-select option {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+
+.pagination-select:focus {
+  border-color: var(--accent-light);
 }

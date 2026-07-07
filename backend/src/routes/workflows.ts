@@ -118,7 +118,7 @@ router.post('/', async (req, res) => {
 // UPDATE workflow
 router.put('/:id', async (req, res) => {
   try {
-    const { name, description, trigger_type, trigger_config, nodes, edges, input_schema, result_schema, alias, auth_token, settings, createNewVersion } = req.body;
+    const { name, description, trigger_type, trigger_config, nodes, edges, input_schema, result_schema, alias, auth_token, settings, active, createNewVersion } = req.body;
     const db = getDb();
 
     // Check if workflow exists
@@ -129,11 +129,12 @@ router.put('/:id', async (req, res) => {
 
     const currentVersion = existing.version || 1;
     const nextVersion = createNewVersion ? currentVersion + 1 : currentVersion;
+    const targetActive = active !== undefined ? (active ? 1 : 0) : existing.active;
 
     await db.run(
       `UPDATE workflows 
        SET name = ?, description = ?, trigger_type = ?, trigger_config = ?, nodes = ?, edges = ?, 
-           input_schema = ?, result_schema = ?, alias = ?, auth_token = ?, settings = ?, version = ?, updated_at = CURRENT_TIMESTAMP
+           input_schema = ?, result_schema = ?, alias = ?, auth_token = ?, settings = ?, version = ?, active = ?, updated_at = CURRENT_TIMESTAMP
        WHERE id = ?`,
       [
         name || existing.name,
@@ -148,6 +149,7 @@ router.put('/:id', async (req, res) => {
         auth_token !== undefined ? auth_token : existing.auth_token,
         settings ? JSON.stringify(settings) : existing.settings,
         nextVersion,
+        targetActive,
         req.params.id
       ]
     );
@@ -158,22 +160,15 @@ router.put('/:id', async (req, res) => {
     const targetTriggerConfig = trigger_config ? JSON.stringify(trigger_config) : existing.trigger_config;
 
     if (createNewVersion) {
-      await db.run(
-        `INSERT INTO workflow_versions (id, workflow_id, version, nodes, edges, trigger_config, created_at) 
-         VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
-        [uuidv4(), req.params.id, nextVersion, targetNodes, targetEdges, targetTriggerConfig]
-      );
-    } else {
-      const existingVersion = await db.get(
-        'SELECT * FROM workflow_versions WHERE workflow_id = ? AND version = ?',
+      const versionExists = await db.get(
+        'SELECT id FROM workflow_versions WHERE workflow_id = ? AND version = ?',
         [req.params.id, currentVersion]
       );
-      if (existingVersion) {
+      if (versionExists) {
         await db.run(
-          `UPDATE workflow_versions 
-           SET nodes = ?, edges = ?, trigger_config = ? 
-           WHERE workflow_id = ? AND version = ?`,
-          [targetNodes, targetEdges, targetTriggerConfig, req.params.id, currentVersion]
+          `INSERT INTO workflow_versions (id, workflow_id, version, nodes, edges, trigger_config, created_at) 
+           VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+          [uuidv4(), req.params.id, nextVersion, targetNodes, targetEdges, targetTriggerConfig]
         );
       } else {
         await db.run(
@@ -184,17 +179,20 @@ router.put('/:id', async (req, res) => {
       }
     }
 
-    // If workflow is active, restart watchers to update configs
-    if (existing.active === 1) {
-      const updated = await db.get('SELECT * FROM workflows WHERE id = ?', [req.params.id]);
-      const wParsed = {
-        ...updated,
-        trigger_config: JSON.parse(updated.trigger_config),
-        nodes: JSON.parse(updated.nodes),
-        edges: JSON.parse(updated.edges)
-      };
+    // Register or unregister watchers based on the new active state
+    const updated = await db.get('SELECT * FROM workflows WHERE id = ?', [req.params.id]);
+    const wParsed = {
+      ...updated,
+      trigger_config: JSON.parse(updated.trigger_config),
+      nodes: JSON.parse(updated.nodes),
+      edges: JSON.parse(updated.edges)
+    };
+
+    if (targetActive === 1) {
       await unregisterWatcher(req.params.id);
       await registerWatcher(wParsed);
+    } else {
+      await unregisterWatcher(req.params.id);
     }
 
     const workflow = await db.get('SELECT * FROM workflows WHERE id = ?', [req.params.id]);
@@ -246,7 +244,14 @@ router.put('/:id/toggle', async (req, res) => {
 router.post('/:id/trigger', async (req, res) => {
   try {
     const payload = req.body || {};
-    const runId = await triggerWorkflow(req.params.id, payload);
+    const authHeader = req.headers.authorization;
+    const userSsoToken = authHeader ? authHeader.replace(/^Bearer\s+/i, '') : null;
+    const triggeredBy = (req.headers['x-username'] as string) || 'manual';
+    const runId = await triggerWorkflow(req.params.id, payload, { 
+      allowInactive: true,
+      userSsoToken: userSsoToken || undefined,
+      triggeredBy
+    });
     res.json({ message: 'Workflow triggered successfully', runId });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -284,7 +289,8 @@ router.post('/alias/:alias', async (req, res) => {
     };
 
     const runId = await triggerWorkflow(w.id, payload, {
-      workflowVersion: w.version
+      workflowVersion: w.version,
+      triggeredBy: 'webhook:alias'
     });
     res.json({ message: 'Workflow triggered successfully via alias url', runId });
   } catch (error: any) {
@@ -333,8 +339,8 @@ router.post('/:id/duplicate', async (req, res) => {
 
     const id = uuidv4();
     await db.run(
-      `INSERT INTO workflows (id, project_id, name, description, trigger_type, trigger_config, nodes, edges, active, settings) 
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO workflows (id, project_id, name, description, trigger_type, trigger_config, nodes, edges, active, settings, version, input_schema, result_schema, auth_token, alias, created_at, updated_at) 
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
       [
         id,
         existing.project_id,
@@ -345,8 +351,20 @@ router.post('/:id/duplicate', async (req, res) => {
         existing.nodes,
         existing.edges,
         0, // inactive by default
-        existing.settings
+        existing.settings,
+        1, // version 1
+        existing.input_schema,
+        existing.result_schema,
+        existing.auth_token,
+        existing.alias ? `${existing.alias}-copy` : null
       ]
+    );
+
+    // Initial version snapshot for the cloned workflow
+    await db.run(
+      `INSERT INTO workflow_versions (id, workflow_id, version, nodes, edges, trigger_config, created_at) 
+       VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+      [uuidv4(), id, 1, existing.nodes, existing.edges, existing.trigger_config]
     );
 
     const duplicated = await db.get('SELECT * FROM workflows WHERE id = ?', [id]);
