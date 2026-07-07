@@ -24,10 +24,10 @@ export function ProjectsPage() {
   });
 
   const stats = [
-    { key: 'all',      label: 'Total',    value: projects.length,                          color: 'var(--text-main)' },
-    { key: 'active',   label: 'Active',   value: projects.filter(p => p.active === 1).length,  color: 'var(--success)' },
-    { key: 'inactive', label: 'Inactive', value: projects.filter(p => p.active !== 1).length, color: 'var(--text-dark)' },
-    { key: null,       label: 'Showing',  value: displayProjects.length,                   color: 'var(--accent-light)' },
+    { key: null,       label: 'Total',    value: projects.length,                               color: 'var(--text-main)' },
+    { key: 'active',   label: 'Active',   value: projects.filter(p => p.active === 1).length,   color: 'var(--success)' },
+    { key: 'inactive', label: 'Inactive', value: projects.filter(p => p.active !== 1).length,  color: 'var(--text-dark)' },
+    { key: null,       label: 'Showing',  value: displayProjects.length,                        color: 'var(--accent-light)' },
   ] as const;
 
   const avatarColors = ['#6366f1','#10b981','#f59e0b','#ef4444','#06b6d4','#8b5cf6','#ec4899','#14b8a6'];

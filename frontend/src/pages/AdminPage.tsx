@@ -39,6 +39,17 @@ export function AdminPage() {
     handleSelectProject, handleToggleActiveWorkflow,
   } = ctx;
 
+  // Load users on mount (handles direct URL navigation / page refresh to /admin)
+  React.useEffect(() => {
+    if (currentUser?.role === 'admin' && !adminUsersLoading) {
+      // Directly fetch users via the context's existing function
+      const anyCtx = ctx as any;
+      if (typeof anyCtx.loadAdminUsers === 'function') {
+        anyCtx.loadAdminUsers();
+      }
+    }
+  }, []);
+
   return (
     <>
   <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
@@ -106,10 +117,10 @@ export function AdminPage() {
               value={adminUserSort}
               onChange={e => setAdminUserSort(e.target.value as typeof adminUserSort)}
             >
-              <option value="username-asc">Username: AΓÇôZ</option>
-              <option value="username-desc">Username: ZΓÇôA</option>
-              <option value="role-asc">Role: AΓÇôZ</option>
-              <option value="role-desc">Role: ZΓÇôA</option>
+              <option value="username-asc">Username: A → Z</option>
+              <option value="username-desc">Username: Z → A</option>
+              <option value="role-asc">Role: A → Z</option>
+              <option value="role-desc">Role: Z → A</option>
               <option value="status-asc">Status: Active first</option>
               <option value="status-desc">Status: Inactive first</option>
               <option value="created-desc">Newest first</option>
