@@ -1704,10 +1704,7 @@ export default function App() {
             flexDirection: 'column',
             gap: '4px'
           }}>
-            <div><strong>Identity Providers (Local / Active Directory):</strong></div>
-            <div>• admin / admin123 (Full privileges)</div>
-            <div>• service_acc / service123 (Service privileges)</div>
-            <div>• dev_user / dev123 (User DB privileges)</div>
+            <div>Contact your administrator for access credentials.</div>
           </div>
         </div>
       </div>

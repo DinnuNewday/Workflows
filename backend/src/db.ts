@@ -1,4 +1,6 @@
 
+import bcrypt from 'bcrypt';
+
 // Database Abstraction Interface
 export interface DbClient {
   all(sql: string, params?: any[]): Promise<any[]>;
@@ -601,19 +603,38 @@ export async function initDb(): Promise<DbClient> {
   // Seed default users if empty
   const userCount = await activeDb.get('SELECT COUNT(*) as count FROM users');
   if ((userCount?.count ?? 0) === 0) {
+    // Seed with HASHED passwords — never store plain text
+    const [adminHash, serviceHash, devHash] = await Promise.all([
+      bcrypt.hash(process.env.DEFAULT_ADMIN_PASSWORD || 'ChangeMe_Admin1!', 12),
+      bcrypt.hash(process.env.DEFAULT_SERVICE_PASSWORD || 'ChangeMe_Service1!', 12),
+      bcrypt.hash(process.env.DEFAULT_DEV_PASSWORD || 'ChangeMe_Dev1!', 12),
+    ]);
     await activeDb.run(
       'INSERT INTO users (id, username, password_hash, role, sso_token) VALUES (?, ?, ?, ?, ?)',
-      ['user-admin', 'admin', 'admin123', 'admin', 'mock-sso-admin-token-999']
+      ['user-admin', 'admin', adminHash, 'admin', 'mock-sso-admin-token-999']
     );
     await activeDb.run(
       'INSERT INTO users (id, username, password_hash, role, sso_token) VALUES (?, ?, ?, ?, ?)',
-      ['user-service', 'service_acc', 'service123', 'service', 'mock-sso-service-token-777']
+      ['user-service', 'service_acc', serviceHash, 'service', 'mock-sso-service-token-777']
     );
     await activeDb.run(
       'INSERT INTO users (id, username, password_hash, role, sso_token) VALUES (?, ?, ?, ?, ?)',
-      ['user-dev', 'dev_user', 'dev123', 'user', 'mock-sso-user-token-111']
+      ['user-dev', 'dev_user', devHash, 'user', 'mock-sso-user-token-111']
     );
-    console.log('Seeded default user accounts.');
+    console.log('Seeded default user accounts with hashed passwords.');
+    console.log('[IMPORTANT] Default passwords set from env vars DEFAULT_ADMIN_PASSWORD / DEFAULT_SERVICE_PASSWORD / DEFAULT_DEV_PASSWORD.');
+    console.log('[IMPORTANT] If not set, temporary passwords were used — change them immediately.');
+  } else {
+    // Migration: rehash any accounts that still have plain-text passwords
+    // (detectable because bcrypt hashes always start with $2b$)
+    const allUsers = await activeDb.all('SELECT id, password_hash FROM users', []);
+    for (const u of allUsers) {
+      if (u.password_hash && !String(u.password_hash).startsWith('$2')) {
+        const hashed = await bcrypt.hash(u.password_hash, 12);
+        await activeDb.run('UPDATE users SET password_hash = ? WHERE id = ?', [hashed, u.id]);
+        console.log(`[Security] Migrated plain-text password to bcrypt hash for user id=${u.id}`);
+      }
+    }
   }
 
   console.log(`Database initialized successfully. Type: ${dbType}`);

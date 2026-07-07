@@ -67,11 +67,15 @@ app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
-// API Routes
-app.use('/api/projects', projectsRouter);
-app.use('/api/workflows', workflowsRouter);
-app.use('/api/runs', runsRouter);
+// ── API Routes ──────────────────────────────────────────────────────────────
+// Auth routes are public (login endpoint must be unauthenticated)
 app.use('/api/auth', authRouter);
+
+// All other API routes require a valid JWT  (Critical fix #4)
+import { requireAuth } from './middleware/auth.middleware';
+app.use('/api/projects', requireAuth, projectsRouter);
+app.use('/api/workflows', requireAuth, workflowsRouter);
+app.use('/api/runs', requireAuth, runsRouter);
 
 // TRIGGER workflow by friendly project name and workflow name/alias
 app.post('/api/:project/:workflowname', async (req, res) => {

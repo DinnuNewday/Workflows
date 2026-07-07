@@ -62,11 +62,14 @@ async function selectServerPort() {
 app.use((0, cors_1.default)());
 app.use(express_1.default.json({ limit: '50mb' }));
 app.use(express_1.default.urlencoded({ limit: '50mb', extended: true }));
-// API Routes
-app.use('/api/projects', projects_1.default);
-app.use('/api/workflows', workflows_1.default);
-app.use('/api/runs', runs_1.default);
+// ── API Routes ──────────────────────────────────────────────────────────────
+// Auth routes are public (login endpoint must be unauthenticated)
 app.use('/api/auth', auth_1.default);
+// All other API routes require a valid JWT  (Critical fix #4)
+const auth_middleware_1 = require("./middleware/auth.middleware");
+app.use('/api/projects', auth_middleware_1.requireAuth, projects_1.default);
+app.use('/api/workflows', auth_middleware_1.requireAuth, workflows_1.default);
+app.use('/api/runs', auth_middleware_1.requireAuth, runs_1.default);
 // TRIGGER workflow by friendly project name and workflow name/alias
 app.post('/api/:project/:workflowname', async (req, res) => {
     try {
