@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { 
   ReactFlow, 
   MiniMap, 
@@ -13,7 +13,8 @@ import axios from 'axios';
 import { 
   Folder, Plus, Trash2, ArrowLeft, Send, Database, GitBranch, RefreshCw, 
   Key, Settings, Play, History, Activity, AlertCircle, CheckCircle, Copy, Terminal, Save, Undo, Redo, Clock,
-  Sun, Moon, ChevronLeft, ChevronRight, RotateCcw, ShieldAlert, Lock, Unlock, Square, Eye, EyeOff
+  Sun, Moon, ChevronLeft, ChevronRight, RotateCcw, ShieldAlert, Lock, Unlock, Square, Eye, EyeOff,
+  LayoutGrid, List, Zap, ExternalLink
 } from 'lucide-react';
 import { CustomNode } from './components/CustomNode';
 import { NodeConfigurator } from './components/NodeConfigurator';
@@ -138,9 +139,37 @@ export default function App() {
   const [runSort, setRunSort] = useState('date-desc');
   const [workflowSearch, setWorkflowSearch] = useState('');
   const [workflowSort, setWorkflowSort] = useState('date-desc');
+  const [workflowView, setWorkflowView] = useState<'list' | 'card'>('list');
+  const [workspacePopoverOpen, setWorkspacePopoverOpen] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
   const [selectedRunIds, setSelectedRunIds] = useState<string[]>([]);
   const [reactFlowInstance, setReactFlowInstance] = useState<any>(null);
+  const paletteRef = useRef<HTMLDivElement>(null);
+  const [paletteScroll, setPaletteScroll] = useState({ left: false, right: false });
+
+  const checkPaletteScroll = useCallback(() => {
+    const el = paletteRef.current;
+    if (!el) return;
+    setPaletteScroll({
+      left: el.scrollLeft > 4,
+      right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4,
+    });
+  }, []);
+
+  const scrollPalette = (delta: number) => {
+    const el = paletteRef.current;
+    if (!el) return;
+    el.scrollBy({ left: delta, behavior: 'smooth' });
+  };
+
+  // Check palette scroll state on editor page entry / resize
+  useEffect(() => {
+    if (page === 'editor') {
+      // short delay so the DOM has rendered
+      const t = setTimeout(checkPaletteScroll, 80);
+      return () => clearTimeout(t);
+    }
+  }, [page, checkPaletteScroll]);
   const [inspectorFlowInstance, setInspectorFlowInstance] = useState<any>(null);
 
   // Read-only / Run Inspector States
@@ -444,6 +473,11 @@ export default function App() {
   // Bind Keyboard Undo / Redo Shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // Escape closes the workspace popover
+      if (e.key === 'Escape') {
+        setWorkspacePopoverOpen(false);
+      }
+
       if (page !== 'editor') return;
 
       // Ctrl + Z (Undo)
@@ -1313,6 +1347,23 @@ export default function App() {
     }
   };
 
+  const handleRunWorkflowDirect = async (w: any, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (w.active !== 1) {
+      showToast(`"${w.name}" is inactive — activate it first.`, 'error');
+      return;
+    }
+    try {
+      const headers = currentUser?.sso_token ? { Authorization: `Bearer ${currentUser.sso_token}` } : undefined;
+      const res = await axios.post(`/api/workflows/${w.id}/trigger`, {}, { headers });
+      showToast(`"${w.name}" triggered successfully!`, 'success');
+      setActiveWorkflow(w);
+      handleViewRunInspector(res.data.runId);
+    } catch (err: any) {
+      showToast('Error triggering run: ' + (err.response?.data?.error || err.message), 'error');
+    }
+  };
+
   const executeRunFlow = async () => {
     if (!activeWorkflow) return;
     try {
@@ -1581,245 +1632,312 @@ export default function App() {
       <div 
         className="sidebar" 
         style={{ 
-          width: sidebarCollapsed ? '64px' : '220px', 
-          padding: sidebarCollapsed ? '15px 8px' : '15px',
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between',
-          transition: 'width 0.2s ease, padding 0.2s ease',
+          width: sidebarCollapsed ? '58px' : '220px', 
+          transition: 'width 0.22s cubic-bezier(0.4,0,0.2,1)',
           overflowX: 'hidden',
-          whiteSpace: 'nowrap'
+          flexShrink: 0
         }}
       >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div className="logo-container" style={{ justifyContent: sidebarCollapsed ? 'center' : 'space-between', gap: '10px', width: '100%' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <div className="logo-icon" style={{ flexShrink: 0 }}>
-                <Activity size={20} color="#fff" />
-              </div>
-              {!sidebarCollapsed && <span className="logo-text">FlowOrchestra</span>}
+        {/* ── Logo + Collapse ──────────────────────────────────────────── */}
+        <div className="logo-container" style={{ 
+          justifyContent: sidebarCollapsed ? 'center' : 'space-between',
+          padding: sidebarCollapsed ? '16px 0' : undefined,
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+            <div className="logo-icon">
+              <Activity size={18} color="#fff" />
             </div>
+            {!sidebarCollapsed && <span className="logo-text">FlowOrchestra</span>}
+          </div>
+          {!sidebarCollapsed && (
             <button
-              className="btn btn-secondary"
-              style={{
-                justifyContent: 'center',
-                padding: '4px 6px',
-                border: 'none',
-                background: 'none',
-                flexShrink: 0
-              }}
-              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-              title={sidebarCollapsed ? 'Expand Menu' : 'Collapse Menu'}
+              className="sidebar-collapse-btn"
+              onClick={() => setSidebarCollapsed(true)}
+              title="Collapse sidebar"
             >
-              {sidebarCollapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
+              <ChevronLeft size={13} />
+            </button>
+          )}
+        </div>
+
+        {/* ── Expand button (collapsed state only) ─────────────────────── */}
+        {sidebarCollapsed && (
+          <div style={{ display: 'flex', justifyContent: 'center', padding: '6px 0 4px' }}>
+            <button
+              className="sidebar-collapse-btn"
+              onClick={() => setSidebarCollapsed(false)}
+              title="Expand sidebar"
+              style={{ width: '30px', height: '30px' }}
+            >
+              <ChevronRight size={13} />
             </button>
           </div>
+        )}
 
-          <ul className="nav-list" style={{ display: 'flex', flexDirection: 'column', gap: '4px', padding: 0, margin: 0 }}>
+        {/* ── Scrollable nav body ───────────────────────────────────────── */}
+        <div style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', display: 'flex', flexDirection: 'column' }}>
+
+          {/* Main nav section */}
+          {!sidebarCollapsed && <div className="sidebar-section-label">Main</div>}
+          {sidebarCollapsed && <div style={{ height: '8px' }} />}
+
+          <ul className="nav-list" style={{ padding: sidebarCollapsed ? '0 6px' : '0 8px' }}>
             <li 
               className={`nav-item ${page === 'projects' ? 'active' : ''}`}
-              style={{ justifyContent: sidebarCollapsed ? 'center' : 'flex-start', padding: '10px' }}
+              style={{ justifyContent: sidebarCollapsed ? 'center' : 'flex-start', padding: sidebarCollapsed ? '10px' : '9px 12px' }}
               onClick={() => { setPage('projects'); setActiveProject(null); setActiveWorkflow(null); }}
-              title={sidebarCollapsed ? "All Projects" : undefined}
+              title={sidebarCollapsed ? 'All Projects' : undefined}
             >
-              <Folder size={16} style={{ flexShrink: 0 }} />
+              <Folder size={15} style={{ flexShrink: 0 }} />
               {!sidebarCollapsed && <span>All Projects</span>}
             </li>
 
             <li 
               className={`nav-item ${page === 'runs' && !activeWorkflow ? 'active' : ''}`}
-              style={{ justifyContent: sidebarCollapsed ? 'center' : 'flex-start', padding: '10px' }}
+              style={{ justifyContent: sidebarCollapsed ? 'center' : 'flex-start', padding: sidebarCollapsed ? '10px' : '9px 12px' }}
               onClick={() => { setActiveWorkflow(null); setRunsPage(1); setRunSearch(''); setPage('runs'); }}
-              title={sidebarCollapsed ? "Global Runs Log" : undefined}
+              title={sidebarCollapsed ? 'Global Runs Log' : undefined}
             >
-              <History size={16} style={{ flexShrink: 0 }} />
+              <History size={15} style={{ flexShrink: 0 }} />
               {!sidebarCollapsed && <span>Global Runs Log</span>}
             </li>
 
             {currentUser?.role === 'admin' && (
               <li
                 className={`nav-item ${page === 'admin' ? 'active' : ''}`}
-                style={{ justifyContent: sidebarCollapsed ? 'center' : 'flex-start', padding: '10px' }}
+                style={{ justifyContent: sidebarCollapsed ? 'center' : 'flex-start', padding: sidebarCollapsed ? '10px' : '9px 12px' }}
                 onClick={() => setPage('admin')}
                 title={sidebarCollapsed ? 'Admin Panel' : undefined}
               >
-                <ShieldAlert size={16} style={{ flexShrink: 0 }} />
+                <ShieldAlert size={15} style={{ flexShrink: 0 }} />
                 {!sidebarCollapsed && <span>Admin Panel</span>}
               </li>
             )}
+          </ul>
 
-            {/* Hierarchy Section */}
-            {activeProject && (
-              <div style={{ marginTop: '16px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                {!sidebarCollapsed && (
-                  <div style={{ 
-                    fontSize: '0.65rem', 
-                    fontWeight: 'bold', 
-                    color: 'var(--text-dark)', 
-                    textTransform: 'uppercase', 
-                    padding: '4px 10px', 
-                    letterSpacing: '0.05em' 
-                  }}>
-                    Hierarchy Scope
-                  </div>
-                )}
-                
-                <div 
-                  className={`nav-item ${page === 'workflows' ? 'active' : ''}`}
-                  style={{ 
-                    fontWeight: 600, 
-                    justifyContent: sidebarCollapsed ? 'center' : 'flex-start',
-                    padding: '10px'
-                  }}
-                  onClick={() => { setPage('workflows'); setActiveWorkflow(null); }}
-                  title={sidebarCollapsed ? `Project: ${activeProject.name}` : undefined}
-                >
-                  <Folder size={14} color="var(--accent-light)" style={{ flexShrink: 0 }} />
-                  {!sidebarCollapsed && (
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {activeProject.name}
-                    </span>
-                  )}
-                </div>
+          {/* Hierarchy section — active project + workflows */}
+          {activeProject && (
+            <>
+              {!sidebarCollapsed && <div className="sidebar-divider" />}
+              {!sidebarCollapsed && <div className="sidebar-section-label">Workspace</div>}
+              {sidebarCollapsed && <div style={{ height: '6px' }} />}
 
-                {/* Indented Workflows List */}
-                <div style={{ 
-                  paddingLeft: sidebarCollapsed ? '0' : '12px', 
-                  display: 'flex', 
-                  flexDirection: 'column', 
-                  gap: '2px', 
-                  borderLeft: sidebarCollapsed ? 'none' : '1px solid rgba(255,255,255,0.05)', 
-                  marginLeft: sidebarCollapsed ? '0' : '18px' 
-                }}>
-                  {workflows.map((w) => {
-                    const isSelected = activeWorkflow?.id === w.id;
-                    return (
-                      <div key={w.id} style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+              <ul className="nav-list" style={{ padding: sidebarCollapsed ? '0 6px' : '0 8px' }}>
+
+                {/* ── Collapsed: single project icon that opens a popover ── */}
+                {sidebarCollapsed && (
+                  <li style={{ listStyle: 'none', position: 'relative' }}>
+                    <div
+                      className={`nav-item ${page === 'workflows' || (activeWorkflow && (page === 'editor' || page === 'runs' || page === 'workflow_settings')) ? 'active' : ''}`}
+                      style={{ justifyContent: 'center', padding: '10px', position: 'relative' }}
+                      onClick={() => setWorkspacePopoverOpen(v => !v)}
+                      title={activeProject.name}
+                    >
+                      <Folder size={15} color="var(--accent-light)" style={{ flexShrink: 0 }} />
+                      {/* Active indicator dot */}
+                      {activeWorkflow && (
+                        <div style={{
+                          position: 'absolute', top: '6px', right: '6px',
+                          width: '5px', height: '5px', borderRadius: '50%',
+                          background: 'var(--accent-light)',
+                        }} />
+                      )}
+                    </div>
+
+                    {/* Popover flyout */}
+                    {workspacePopoverOpen && (
+                      <>
+                        {/* Backdrop to close on outside click */}
                         <div
-                          className={`nav-item ${isSelected && page !== 'runs' && page !== 'workflow_settings' ? 'active' : ''}`}
-                          style={{ 
-                            padding: '6px 10px', 
-                            fontSize: '0.8rem', 
-                            borderRadius: '6px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: sidebarCollapsed ? 'center' : 'flex-start',
-                            gap: '8px'
-                          }}
-                          onClick={() => handleSelectWorkflow(w)}
-                          title={sidebarCollapsed ? `Workflow: ${w.name}` : undefined}
-                        >
-                          <div style={{ 
-                            width: '6px', 
-                            height: '6px', 
-                            borderRadius: '50%', 
-                            background: w.active === 1 ? 'var(--success)' : 'var(--text-dark)',
-                            flexShrink: 0
-                          }} />
-                          {!sidebarCollapsed && (
-                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
-                              {w.name}
+                          style={{ position: 'fixed', inset: 0, zIndex: 49 }}
+                          onClick={() => setWorkspacePopoverOpen(false)}
+                        />
+                        <div className="sidebar-popover">
+                          {/* Popover header */}
+                          <div className="sidebar-popover-header">
+                            <Folder size={13} color="var(--accent-light)" />
+                            <span style={{ fontWeight: 700, color: 'var(--accent-light)', fontSize: '0.8rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {activeProject.name}
                             </span>
-                          )}
-                        </div>
-                        
-                        {/* Nested Sub-navigation options if active */}
-                        {isSelected && !sidebarCollapsed && (
-                          <div style={{ paddingLeft: '14px', display: 'flex', flexDirection: 'column', gap: '2px', borderLeft: '1px solid rgba(255,255,255,0.05)', marginLeft: '12px', marginTop: '2px', marginBottom: '6px' }}>
-                            <div 
-                              className={`nav-item ${page === 'editor' ? 'active' : ''}`} 
-                              style={{ padding: '4px 8px', fontSize: '0.75rem', borderRadius: '4px', display: 'flex', alignItems: 'center', gap: '8px' }}
-                              onClick={() => setPage('editor')}
+                            <button
+                              className="sidebar-popover-view-btn"
+                              onClick={() => { setPage('workflows'); setActiveWorkflow(null); setWorkspacePopoverOpen(false); }}
+                              title="Open workflows list"
                             >
-                              <Play size={12} />
-                              <span>Canvas Designer</span>
-                            </div>
-                            <div 
-                              className={`nav-item ${page === 'runs' ? 'active' : ''}`} 
-                              style={{ padding: '4px 8px', fontSize: '0.75rem', borderRadius: '4px', display: 'flex', alignItems: 'center', gap: '8px' }}
-                              onClick={() => { setActiveWorkflow(w); setRunsPage(1); setRunSearch(''); setPage('runs'); }}
-                            >
-                              <History size={12} />
-                              <span>Runs History</span>
-                            </div>
-                            <div 
-                              className={`nav-item ${page === 'workflow_settings' ? 'active' : ''}`} 
-                              style={{ padding: '4px 8px', fontSize: '0.75rem', borderRadius: '4px', display: 'flex', alignItems: 'center', gap: '8px' }}
-                              onClick={() => { setEditingConfigWf({ ...w }); setPage('workflow_settings'); }}
-                            >
-                              <Settings size={12} />
-                              <span>Settings</span>
+                              <ExternalLink size={11} />
+                            </button>
+                          </div>
+
+                          {/* Workflow list */}
+                          <div className="sidebar-popover-body">
+                            {workflows.length === 0 && (
+                              <div style={{ padding: '12px 14px', fontSize: '0.75rem', color: 'var(--text-dark)', fontStyle: 'italic' }}>
+                                No workflows yet
+                              </div>
+                            )}
+                            <div style={{ borderLeft: '1px solid var(--border-color)', margin: '4px 0 4px 14px' }}>
+                            {workflows.map((w) => {
+                              const isSelected = activeWorkflow?.id === w.id;
+                              return (
+                                <div key={w.id} style={{ position: 'relative', paddingLeft: '14px' }}>
+                                  {/* horizontal branch */}
+                                  <div style={{ position: 'absolute', left: 0, top: '50%', width: '14px', height: '1px', background: 'var(--border-color)' }} />
+                                  <div
+                                    className={`sidebar-popover-item ${isSelected ? 'active' : ''}`}
+                                    onClick={() => { handleSelectWorkflow(w); }}
+                                  >
+                                    <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                                      color: w.active !== 1 ? 'var(--text-dark)' : undefined }}>
+                                      {w.name}
+                                    </span>
+                                    {w.active !== 1 && (
+                                      <span style={{ fontSize: '0.6rem', color: 'var(--text-dark)', textTransform: 'uppercase', flexShrink: 0 }}>off</span>
+                                    )}
+                                    <span style={{ fontSize: '0.62rem', color: 'var(--text-dark)', textTransform: 'uppercase', flexShrink: 0 }}>
+                                      {w.trigger_type.replace('_', ' ')}
+                                    </span>
+                                  </div>
+
+                                  {/* Sub-actions when this workflow is selected */}
+                                  {isSelected && (
+                                    <div className="sidebar-popover-sub">
+                                      <div
+                                        className={`sidebar-popover-subitem ${page === 'editor' ? 'active' : ''}`}
+                                        onClick={() => { setPage('editor'); setWorkspacePopoverOpen(false); }}
+                                      >
+                                        <Play size={10} />
+                                        <span>Canvas</span>
+                                      </div>
+                                      <div
+                                        className={`sidebar-popover-subitem ${page === 'runs' ? 'active' : ''}`}
+                                        onClick={() => { setActiveWorkflow(w); setRunsPage(1); setRunSearch(''); setPage('runs'); setWorkspacePopoverOpen(false); }}
+                                      >
+                                        <History size={10} />
+                                        <span>Runs</span>
+                                      </div>
+                                      <div
+                                        className={`sidebar-popover-subitem ${page === 'workflow_settings' ? 'active' : ''}`}
+                                        onClick={() => { setEditingConfigWf({ ...w }); setPage('workflow_settings'); setWorkspacePopoverOpen(false); }}
+                                      >
+                                        <Settings size={10} />
+                                        <span>Settings</span>
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
                             </div>
                           </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                  {workflows.length === 0 && !sidebarCollapsed && (
-                    <span style={{ fontSize: '0.75rem', color: 'var(--text-dark)', padding: '6px 10px', fontStyle: 'italic' }}>
-                      No workflows
+                        </div>
+                      </>
+                    )}
+                  </li>
+                )}
+
+                {/* ── Expanded: project row ────────────────────────────── */}
+                {!sidebarCollapsed && (
+                  <li
+                    className={`nav-item ${page === 'workflows' ? 'active' : ''}`}
+                    style={{ padding: '9px 12px' }}
+                    onClick={() => { setPage('workflows'); setActiveWorkflow(null); }}
+                  >
+                    <Folder size={14} color="var(--accent-light)" style={{ flexShrink: 0 }} />
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.82rem', fontWeight: 600, color: 'var(--accent-light)' }}>
+                      {activeProject.name}
                     </span>
-                  )}
-                </div>
-              </div>
-            )}
-          </ul>
+                  </li>
+                )}
+
+                {/* ── Expanded: workflow items ─────────────────────────── */}
+                {!sidebarCollapsed && (
+                  <div className="sidebar-tree-trunk">
+                    {workflows.map((w) => {
+                      const isSelected = activeWorkflow?.id === w.id;
+                      return (
+                        <div key={w.id} className="sidebar-tree-leaf">
+                          <div
+                            className={`nav-item ${isSelected && page !== 'runs' && page !== 'workflow_settings' ? 'active' : ''}`}
+                            style={{ fontSize: '0.8rem', padding: '7px 10px' }}
+                            onClick={() => handleSelectWorkflow(w)}
+                          >
+                            <span style={{
+                              overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1,
+                              color: w.active === 1 ? undefined : 'var(--text-dark)'
+                            }}>
+                              {w.name}
+                            </span>
+                            {w.active !== 1 && (
+                              <span style={{ fontSize: '0.6rem', color: 'var(--text-dark)', textTransform: 'uppercase', flexShrink: 0 }}>off</span>
+                            )}
+                          </div>
+
+                          {isSelected && (
+                            <div className="sidebar-subtree-trunk">
+                              <div className="sidebar-subtree-leaf">
+                                <div className={`nav-item-sub ${page === 'editor' ? 'active' : ''}`} onClick={() => setPage('editor')}>
+                                  <Play size={11} style={{ flexShrink: 0 }} /><span>Canvas</span>
+                                </div>
+                              </div>
+                              <div className="sidebar-subtree-leaf">
+                                <div className={`nav-item-sub ${page === 'runs' ? 'active' : ''}`} onClick={() => { setActiveWorkflow(w); setRunsPage(1); setRunSearch(''); setPage('runs'); }}>
+                                  <History size={11} style={{ flexShrink: 0 }} /><span>Runs</span>
+                                </div>
+                              </div>
+                              <div className="sidebar-subtree-leaf">
+                                <div className={`nav-item-sub ${page === 'workflow_settings' ? 'active' : ''}`} onClick={() => { setEditingConfigWf({ ...w }); setPage('workflow_settings'); }}>
+                                  <Settings size={11} style={{ flexShrink: 0 }} /><span>Settings</span>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                    {workflows.length === 0 && (
+                      <div className="sidebar-tree-leaf" style={{ padding: '6px 10px', fontSize: '0.75rem', color: 'var(--text-dark)', fontStyle: 'italic' }}>
+                        No workflows yet
+                      </div>
+                    )}
+                  </div>
+                )}
+              </ul>
+            </>
+          )}
         </div>
 
-        {/* User Session Profile */}
+        {/* ── User profile footer ───────────────────────────────────────── */}
         {currentUser && (
-          <div style={{ 
-            display: 'flex', 
-            flexDirection: sidebarCollapsed ? 'column' : 'row', 
-            alignItems: 'center', 
-            gap: '8px', 
-            padding: '10px 4px', 
-            borderTop: '1px solid var(--border-color)', 
-            marginTop: 'auto',
-            justifyContent: sidebarCollapsed ? 'center' : 'flex-start'
+          <div className="sidebar-user-card" style={{ 
+            flexDirection: sidebarCollapsed ? 'column' : 'row',
+            justifyContent: sidebarCollapsed ? 'center' : 'flex-start',
+            padding: sidebarCollapsed ? '10px 0' : undefined,
+            gap: sidebarCollapsed ? '6px' : '10px'
           }}>
-            <div style={{
-              width: '28px',
-              height: '28px',
-              borderRadius: '50%',
-              background: 'var(--accent-glow)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: '0.85rem',
-              fontWeight: 'bold',
-              color: 'var(--accent-light)',
-              border: '1px solid var(--accent-light)',
-              flexShrink: 0
-            }} title={`Role: ${currentUser.role}`}>
+            <div
+              className="sidebar-avatar"
+              style={{ borderRadius: sidebarCollapsed ? '10px' : '8px' }}
+              title={`${currentUser.display_name || currentUser.username} · ${currentUser.role}`}
+              onClick={() => { setProfileDisplayName(currentUser.display_name || currentUser.username); setPage('profile'); }}
+            >
               {currentUser.username.substring(0, 2).toUpperCase()}
             </div>
+
             {!sidebarCollapsed && (
               <div 
-                style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', cursor: 'pointer' }}
+                className="sidebar-user-info"
                 onClick={() => { setProfileDisplayName(currentUser.display_name || currentUser.username); setPage('profile'); }}
-                title="View Profile"
+                title="View profile"
               >
-                <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <div className="sidebar-user-name">
                   {currentUser.display_name || currentUser.username}
-                </span>
-                <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)', textTransform: 'capitalize' }}>
-                  {currentUser.role} Account
-                </span>
+                </div>
+                <div className="sidebar-user-role">{currentUser.role}</div>
               </div>
             )}
+
             <button 
-              className="btn" 
-              style={{ 
-                padding: '4px', 
-                background: 'none', 
-                border: 'none', 
-                color: 'var(--danger)', 
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center'
-              }}
+              className="sidebar-signout-btn"
               onClick={() => {
                 localStorage.removeItem('orchestrator_user');
                 localStorage.removeItem('orchestrator_token');
@@ -1827,14 +1945,12 @@ export default function App() {
                 setAuthToken(null);
                 showToast('Signed out successfully.', 'info');
               }}
-              title="Sign Out"
+              title="Sign out"
             >
-              <Lock size={14} />
+              <Lock size={13} />
             </button>
           </div>
         )}
-
-
       </div>
 
       {/* Main Page Area */}
@@ -2239,7 +2355,7 @@ export default function App() {
                       })()}
                     </tbody>
                   </table>
-                  </div>{/* /run-table-scroll-container */}
+                  </div>
                 )}
               </div>
               )}
@@ -2481,7 +2597,7 @@ export default function App() {
                   )}
                 </tbody>
               </table>
-              </div>{/* /run-table-scroll-container */}
+              </div>
             </div>
           </>
         )}
@@ -2519,6 +2635,40 @@ export default function App() {
                   <option value="name-asc">Name: A-Z</option>
                   <option value="name-desc">Name: Z-A</option>
                 </select>
+
+                {/* View toggle */}
+                <div style={{ display: 'flex', border: '1px solid var(--border-color)', borderRadius: '7px', overflow: 'hidden', flexShrink: 0 }}>
+                  <button
+                    className="btn"
+                    title="List view"
+                    style={{
+                      padding: '5px 10px',
+                      borderRadius: 0,
+                      border: 'none',
+                      background: workflowView === 'list' ? 'var(--accent)' : 'transparent',
+                      color: workflowView === 'list' ? '#fff' : 'var(--text-muted)',
+                      borderRight: '1px solid var(--border-color)',
+                    }}
+                    onClick={() => setWorkflowView('list')}
+                  >
+                    <List size={15} />
+                  </button>
+                  <button
+                    className="btn"
+                    title="Card view"
+                    style={{
+                      padding: '5px 10px',
+                      borderRadius: 0,
+                      border: 'none',
+                      background: workflowView === 'card' ? 'var(--accent)' : 'transparent',
+                      color: workflowView === 'card' ? '#fff' : 'var(--text-muted)',
+                    }}
+                    onClick={() => setWorkflowView('card')}
+                  >
+                    <LayoutGrid size={15} />
+                  </button>
+                </div>
+
                 {currentUser?.role === 'admin' && (
                   <button className="btn btn-primary" style={{ whiteSpace: 'nowrap', flexShrink: 0 }} onClick={() => setShowWorkflowModal(true)}>
                     <Plus size={18} />
@@ -2530,8 +2680,8 @@ export default function App() {
 
             <div style={{ display: 'flex', gap: '24px', padding: '24px', flex: 1, overflow: 'hidden' }}>
               
-              {/* Workflows List Grid */}
-              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '16px', overflowY: 'auto', paddingRight: '8px' }}>
+              {/* Workflows Content Area */}
+              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '16px', overflowY: 'auto', paddingRight: '4px' }}>
                 {(() => {
                   const filteredWorkflows = workflows
                     .filter((w) => {
@@ -2553,112 +2703,249 @@ export default function App() {
                       return 0;
                     });
 
+                  if (filteredWorkflows.length === 0) {
+                    return (
+                      <div style={{ textAlign: 'center', padding: '80px 0', color: 'var(--text-muted)' }}>
+                        <GitBranch size={48} style={{ opacity: 0.25, marginBottom: '16px' }} />
+                        <h3 style={{ marginBottom: '8px' }}>No workflows found</h3>
+                        <p style={{ fontSize: '0.85rem' }}>Try modifying your search or create a new workflow.</p>
+                      </div>
+                    );
+                  }
+
+                  /* ─── LIST VIEW ─────────────────────────────────────────── */
+                  if (workflowView === 'list') {
+                    return (
+                      <>
+                        <div style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                          {filteredWorkflows.length} workflow{filteredWorkflows.length !== 1 ? 's' : ''}
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                          {filteredWorkflows.map((w) => (
+                            <div
+                              key={w.id}
+                              className="project-card glass"
+                              onClick={() => handleSelectWorkflow(w)}
+                              style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: '12px 18px', gap: '16px', cursor: 'pointer' }}
+                            >
+                              {/* Left: status indicator + name/desc */}
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, minWidth: 0 }}>
+                                {/* Active status pill — always visible */}
+                                <div
+                                  onClick={(e) => { e.stopPropagation(); handleToggleActiveWorkflow(w, e); }}
+                                  title={w.active === 1 ? 'Click to deactivate' : 'Click to activate'}
+                                  style={{
+                                    display: 'inline-flex', alignItems: 'center', gap: '5px', flexShrink: 0,
+                                    padding: '4px 10px', fontSize: '0.7rem', fontWeight: 700,
+                                    cursor: 'pointer', border: '1px solid',
+                                    background: w.active === 1 ? 'rgba(16,185,129,0.1)' : 'rgba(100,116,139,0.08)',
+                                    color: w.active === 1 ? 'var(--success)' : 'var(--text-dark)',
+                                    borderColor: w.active === 1 ? 'rgba(16,185,129,0.25)' : 'rgba(100,116,139,0.2)',
+                                  }}
+                                >
+                                  <div style={{ width: '5px', height: '5px', borderRadius: '50%', background: 'currentColor', flexShrink: 0 }} />
+                                  {w.trigger_type === 'timer' ? (w.active === 1 ? 'Running' : 'Stopped') : (w.active === 1 ? 'Active' : 'Inactive')}
+                                </div>
+
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                    <span style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '280px' }}>{w.name}</span>
+                                    <span className="badge badge-info" style={{ fontSize: '0.62rem', textTransform: 'uppercase', flexShrink: 0 }}>
+                                      {w.trigger_type.replace('_', ' ')}
+                                    </span>
+                                  </div>
+                                  <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', margin: '2px 0 0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '480px' }}>
+                                    {w.description || 'No description provided.'}
+                                  </p>
+                                </div>
+                              </div>
+
+                              {/* Right: hover-reveal action buttons */}
+                              <div className="wf-hover-actions" onClick={(e) => e.stopPropagation()}>
+                                <button
+                                  className="btn btn-secondary"
+                                  style={{ height: '30px', padding: '0 11px', fontSize: '0.76rem', gap: '5px' }}
+                                  onClick={(e) => { e.stopPropagation(); handleViewWorkflowHistory(w); }}
+                                  title="Execution history"
+                                >
+                                  <History size={12} /><span>History</span>
+                                </button>
+                                <button
+                                  className="btn btn-secondary"
+                                  style={{ height: '30px', padding: '0 11px', fontSize: '0.76rem', gap: '5px' }}
+                                  onClick={(e) => { e.stopPropagation(); setActiveWorkflow(w); setEditingConfigWf({ ...w }); setPage('workflow_settings'); }}
+                                  title="Workflow settings"
+                                >
+                                  <Settings size={12} /><span>Settings</span>
+                                </button>
+                                {currentUser?.role === 'admin' && (
+                                  <button
+                                    className="btn btn-secondary"
+                                    style={{ height: '30px', width: '30px', padding: '0', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                                    onClick={(e) => { e.stopPropagation(); handleDuplicateWorkflow(w.id, e); }}
+                                    title="Duplicate workflow"
+                                  >
+                                    <Copy size={12} />
+                                  </button>
+                                )}
+                                {currentUser?.role === 'admin' && (
+                                  <button
+                                    className="btn btn-danger"
+                                    style={{ height: '30px', width: '30px', padding: '0', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                                    onClick={(e) => { e.stopPropagation(); handleDeleteWorkflow(w.id, e); }}
+                                    title="Delete workflow"
+                                  >
+                                    <Trash2 size={12} />
+                                  </button>
+                                )}
+                                <button
+                                  className="btn btn-secondary"
+                                  style={{ height: '30px', padding: '0 13px', fontSize: '0.76rem', gap: '5px' }}
+                                  onClick={(e) => { e.stopPropagation(); handleSelectWorkflow(w); }}
+                                  title="Open canvas editor"
+                                >
+                                  <ExternalLink size={12} /><span>Open</span>
+                                </button>
+                                <button
+                                  className="btn btn-primary"
+                                  style={{ height: '30px', padding: '0 14px', fontSize: '0.76rem', gap: '5px' }}
+                                  onClick={(e) => handleRunWorkflowDirect(w, e)}
+                                  title="Run this workflow now"
+                                >
+                                  <Play size={12} /><span>Run</span>
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    );
+                  }
+
+                  /* ─── CARD VIEW ─────────────────────────────────────────── */
                   return (
                     <>
-                      <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                        Workflows List ({filteredWorkflows.length})
+                      <div style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                        {filteredWorkflows.length} workflow{filteredWorkflows.length !== 1 ? 's' : ''}
                       </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '16px' }}>
                         {filteredWorkflows.map((w) => (
-                          <div 
-                            key={w.id} 
+                          <div
+                            key={w.id}
                             className="project-card glass"
                             onClick={() => handleSelectWorkflow(w)}
-                            style={{ 
-                              display: 'flex', 
-                              flexDirection: 'row', 
-                              alignItems: 'center', 
-                              justifyContent: 'space-between', 
-                              padding: '16px 20px', 
-                              gap: '24px',
-                              cursor: 'pointer'
-                            }}
+                            style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: '0', padding: '0', overflow: 'hidden' }}
                           >
-                            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                                <span style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-main)' }}>{w.name}</span>
-                                <span className="badge badge-info" style={{ fontSize: '0.68rem', textTransform: 'uppercase' }}>
-                                  {w.trigger_type.replace('_', ' ')}
-                                </span>
+                            {/* Header stripe */}
+                            <div style={{
+                              height: '4px', flexShrink: 0,
+                              background: w.active === 1
+                                ? 'linear-gradient(90deg, var(--success), var(--info))'
+                                : 'linear-gradient(90deg, var(--text-dark), var(--bg-tertiary))',
+                            }} />
+
+                            {/* Card body */}
+                            <div style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '10px', flex: 1 }}>
+                              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px' }}>
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                  <div style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-main)', lineHeight: 1.3, marginBottom: '4px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    {w.name}
+                                  </div>
+                                  <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.45, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                                    {w.description || 'No description provided.'}
+                                  </p>
+                                </div>
+                                {/* Status badge — always visible */}
+                                <div
+                                  onClick={(e) => { e.stopPropagation(); handleToggleActiveWorkflow(w, e); }}
+                                  title={w.active === 1 ? 'Click to deactivate' : 'Click to activate'}
+                                  style={{
+                                    display: 'inline-flex', alignItems: 'center', gap: '4px',
+                                    padding: '3px 9px', fontSize: '0.68rem', fontWeight: 700, flexShrink: 0, cursor: 'pointer',
+                                    background: w.active === 1 ? 'rgba(16,185,129,0.12)' : 'rgba(100,116,139,0.12)',
+                                    color: w.active === 1 ? 'var(--success)' : 'var(--text-dark)',
+                                    border: `1px solid ${w.active === 1 ? 'rgba(16,185,129,0.3)' : 'rgba(100,116,139,0.2)'}`,
+                                  }}
+                                >
+                                  <div style={{ width: '5px', height: '5px', borderRadius: '50%', background: 'currentColor' }} />
+                                  {w.trigger_type === 'timer' ? (w.active === 1 ? 'Running' : 'Stopped') : (w.active === 1 ? 'Active' : 'Inactive')}
+                                </div>
                               </div>
-                              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0, lineHeight: '1.4' }}>
-                                {w.description || 'No description provided.'}
-                              </p>
-                              <div style={{ display: 'flex', gap: '16px', fontSize: '0.7rem', color: 'var(--text-dark)', marginTop: '4px' }}>
-                                <div>Created: {w.created_at ? new Date(w.created_at).toLocaleString() : '—'}</div>
-                                <div>Updated: {w.updated_at ? new Date(w.updated_at).toLocaleString() : '—'}</div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                <span style={{
+                                  display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '2px 8px', fontSize: '0.68rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em',
+                                  background: 'rgba(99,102,241,0.1)', color: 'var(--accent-light)', border: '1px solid rgba(99,102,241,0.2)'
+                                }}>
+                                  <Zap size={10} />{w.trigger_type.replace('_', ' ')}
+                                </span>
+                                <span style={{ fontSize: '0.7rem', color: 'var(--text-dark)' }}>
+                                  Updated {w.updated_at ? new Date(w.updated_at).toLocaleDateString() : '—'}
+                                </span>
                               </div>
                             </div>
 
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
-                              <button 
-                                className={`badge ${w.active === 1 ? 'badge-completed' : 'badge-failed'}`}
-                                style={{ border: 'none', cursor: 'pointer', padding: '4px 12px', minWidth: '65px', textAlign: 'center' }}
-                                onClick={(e) => handleToggleActiveWorkflow(w, e)}
-                                title={
-                                  w.trigger_type === 'timer'
-                                    ? (w.active === 1 ? "Stop Workflow triggers" : "Start Workflow triggers")
-                                    : (w.active === 1 ? "Deactivate Workflow" : "Activate Workflow")
-                                }
-                              >
-                                {w.trigger_type === 'timer'
-                                  ? (w.active === 1 ? 'Started' : 'Stopped')
-                                  : (w.active === 1 ? 'Active' : 'Inactive')}
-                              </button>
-                              
-                              <div style={{ display: 'flex', gap: '6px' }}>
-                                <button 
-                                  className="btn btn-secondary" 
-                                  style={{ padding: '6px 10px', fontSize: '0.75rem', display: 'flex', gap: '4px', height: '32px', alignItems: 'center' }}
-                                  onClick={(e) => { e.stopPropagation(); handleViewWorkflowHistory(w); }}
-                                  title="Execution Logs History"
+                            {/* Card footer — collapses when not hovered */}
+                            <div
+                              className="wf-card-footer"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <div className="wf-card-footer-inner">
+                                <button
+                                  className="btn btn-primary"
+                                  style={{ height: '26px', padding: '0 11px', fontSize: '0.72rem', gap: '4px', flexShrink: 0 }}
+                                  onClick={(e) => { e.stopPropagation(); handleRunWorkflowDirect(w, e); }}
+                                  title="Run workflow now"
                                 >
-                                  <History size={13} />
-                                  <span>History</span>
+                                  <Play size={11} /><span>Run</span>
                                 </button>
-                                <button 
-                                  className="btn btn-secondary" 
-                                  style={{ padding: '6px 10px', fontSize: '0.75rem', display: 'flex', gap: '4px', height: '32px', alignItems: 'center' }}
-                                  onClick={(e) => { e.stopPropagation(); setActiveWorkflow(w); setEditingConfigWf({ ...w }); setPage('workflow_settings'); }}
-                                  title="Configurations settings"
+                                <button
+                                  className="btn btn-secondary"
+                                  style={{ height: '26px', padding: '0 10px', fontSize: '0.72rem', gap: '4px', flexShrink: 0 }}
+                                  onClick={(e) => { e.stopPropagation(); handleSelectWorkflow(w); }}
+                                  title="Open canvas editor"
                                 >
-                                  <Settings size={13} />
-                                  <span>Config</span>
+                                  <ExternalLink size={11} /><span>Open</span>
+                                </button>
+                                <button
+                                  className="btn btn-secondary"
+                                  style={{ height: '26px', width: '26px', padding: '0', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
+                                  onClick={(e) => { e.stopPropagation(); handleViewWorkflowHistory(w); }}
+                                  title="Execution history"
+                                >
+                                  <History size={11} />
+                                </button>
+                                <button
+                                  className="btn btn-secondary"
+                                  style={{ height: '26px', width: '26px', padding: '0', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
+                                  onClick={(e) => { e.stopPropagation(); setActiveWorkflow(w); setEditingConfigWf({ ...w }); setPage('workflow_settings'); }}
+                                  title="Workflow settings"
+                                >
+                                  <Settings size={11} />
                                 </button>
                                 {currentUser?.role === 'admin' && (
-                                  <button 
-                                    className="btn btn-secondary" 
-                                    style={{ padding: '6px', width: '32px', height: '32px', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'rgba(255, 255, 255, 0.04)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}
+                                  <button
+                                    className="btn btn-secondary"
+                                    style={{ height: '26px', width: '26px', padding: '0', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
                                     onClick={(e) => { e.stopPropagation(); handleDuplicateWorkflow(w.id, e); }}
-                                    title="Duplicate Workflow"
+                                    title="Duplicate workflow"
                                   >
-                                    <Copy size={13} />
+                                    <Copy size={11} />
                                   </button>
                                 )}
                                 {currentUser?.role === 'admin' && (
-                                  <button 
-                                    className="btn btn-danger" 
-                                    style={{ padding: '6px', width: '32px', height: '32px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                                  <button
+                                    className="btn btn-danger"
+                                    style={{ height: '26px', width: '26px', padding: '0', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginLeft: 'auto' }}
                                     onClick={(e) => { e.stopPropagation(); handleDeleteWorkflow(w.id, e); }}
+                                    title="Delete workflow"
                                   >
-                                    <Trash2 size={14} />
+                                    <Trash2 size={11} />
                                   </button>
                                 )}
                               </div>
-
-                              <span style={{ fontSize: '0.78rem', color: 'var(--accent-light)', fontWeight: 600, marginLeft: '8px', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }} onClick={() => handleSelectWorkflow(w)}>
-                                Open Editor &rarr;
-                              </span>
                             </div>
                           </div>
                         ))}
-                        {filteredWorkflows.length === 0 && (
-                          <div style={{ textAlign: 'center', padding: '60px', color: 'var(--text-muted)' }}>
-                            <GitBranch size={48} style={{ opacity: 0.3, marginBottom: '16px' }} />
-                            <h3>No workflows found</h3>
-                            <p>Try modifying your search or create a new workflow.</p>
-                          </div>
-                        )}
                       </div>
                     </>
                   );
@@ -2670,222 +2957,177 @@ export default function App() {
 
         {/* Workflow Editor Canvas */}
         {page === 'editor' && activeWorkflow && (
-          <div style={{ display: 'flex', flex: 1, height: 'calc(100vh - 56px)' }}>
-            
-            {/* Left nodes list sidebar */}
-            <div className="editor-palette" style={{ width: '180px', borderRight: '1px solid var(--border-color)', background: 'var(--bg-secondary)', display: 'flex', flexDirection: 'column', padding: '12px', gap: '12px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', fontSize: '0.8rem', fontWeight: 'bold', textTransform: 'uppercase' }}>
-                <span>Actions Palette</span>
-              </div>
-              <p style={{ fontSize: '0.7rem', color: 'var(--text-muted)', lineHeight: 1.4 }}>
-                Drag steps onto the canvas or click to add them:
-              </p>
+          <div style={{ display: 'flex', flex: 1, flexDirection: 'column', height: 'calc(100vh - 56px)', overflow: 'hidden' }}>
 
-              <button 
-                className="btn btn-secondary" 
-                style={{ justifyContent: 'flex-start', cursor: 'grab' }} 
-                draggable 
-                onDragStart={(e) => onDragStart(e, 'auth')} 
-                onClick={() => addNodeToCanvas('auth')}
-              >
-                <Key size={14} color="var(--accent-light)" />
-                <span>Auth Node</span>
-              </button>
+            {/* ── Editor Top Bar ───────────────────────────────────────────── */}
+            <div className="editor-topbar">
 
-              <button 
-                className="btn btn-secondary" 
-                style={{ justifyContent: 'flex-start', cursor: 'grab' }} 
-                draggable 
-                onDragStart={(e) => onDragStart(e, 'api')} 
-                onClick={() => addNodeToCanvas('api')}
-              >
-                <Send size={14} color="var(--accent)" />
-                <span>REST API Node</span>
-              </button>
-
-              <button 
-                className="btn btn-secondary" 
-                style={{ justifyContent: 'flex-start', cursor: 'grab' }} 
-                draggable 
-                onDragStart={(e) => onDragStart(e, 'db_sp')} 
-                onClick={() => addNodeToCanvas('db_sp')}
-              >
-                <Database size={14} color="var(--info)" />
-                <span>DB / SP Node</span>
-              </button>
-
-              <button 
-                className="btn btn-secondary" 
-                style={{ justifyContent: 'flex-start', cursor: 'grab' }} 
-                draggable 
-                onDragStart={(e) => onDragStart(e, 'condition')} 
-                onClick={() => addNodeToCanvas('condition')}
-              >
-                <GitBranch size={14} color="var(--warning)" />
-                <span>Condition Check</span>
-              </button>
-
-              <button 
-                className="btn btn-secondary" 
-                style={{ justifyContent: 'flex-start', cursor: 'grab' }} 
-                draggable 
-                onDragStart={(e) => onDragStart(e, 'loop')} 
-                onClick={() => addNodeToCanvas('loop')}
-              >
-                <RefreshCw size={14} color="#f472b6" />
-                <span>Loop Iterator</span>
-              </button>
-
-              <button 
-                className="btn btn-secondary" 
-                style={{ justifyContent: 'flex-start', cursor: 'grab' }} 
-                draggable 
-                onDragStart={(e) => onDragStart(e, 'script')} 
-                onClick={() => addNodeToCanvas('script')}
-              >
-                <Terminal size={14} color="#a855f7" />
-                <span>Custom Script</span>
-              </button>
-
-              <button 
-                className="btn btn-secondary" 
-                style={{ justifyContent: 'flex-start', cursor: 'grab' }} 
-                draggable 
-                onDragStart={(e) => onDragStart(e, 'wait')} 
-                onClick={() => addNodeToCanvas('wait')}
-              >
-                <Clock size={14} color="#38bdf8" />
-                <span>Wait / Delay</span>
-              </button>
-            </div>
-
-            {/* Core Designer Canvas — always flex:1, no jumping */}
-            <div style={{ flex: 1, height: '100%', position: 'relative', minWidth: 0 }}>
-              
-              {/* Canvas header controls */}
-              <div style={{ position: 'absolute', top: '16px', left: '16px', right: '16px', zIndex: 5, display: 'flex', justifyContent: 'space-between', pointerEvents: 'none' }}>
-                <div className="glass" style={{ padding: '8px 16px', borderRadius: '8px', display: 'flex', alignItems: 'center', gap: '12px', pointerEvents: 'auto' }}>
-                  <button className="btn btn-secondary" style={{ padding: '6px' }} onClick={() => setPage('workflows')}>
-                    <ArrowLeft size={14} />
-                  </button>
-                  <div>
-                    <h3 style={{ fontSize: '0.9rem', fontWeight: 600 }}>{activeWorkflow.name}</h3>
-                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Trigger: {activeWorkflow.trigger_type}</span>
+              {/* Left: back + workflow name */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
+                <button className="editor-topbar-btn" onClick={() => setPage('workflows')} title="Back to workflows">
+                  <ArrowLeft size={14} />
+                </button>
+                <div style={{ borderLeft: '1px solid var(--border-color)', paddingLeft: '12px' }}>
+                  <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-main)', lineHeight: 1.2 }}>{activeWorkflow.name}</div>
+                  <div style={{ fontSize: '0.66rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                    {activeWorkflow.trigger_type.replace('_', ' ')} trigger
                   </div>
                 </div>
-
-                <div style={{ display: 'flex', gap: '12px', pointerEvents: 'auto' }}>
-                  <button 
-                    className="btn btn-secondary" 
-                    style={{ padding: '6px 10px' }} 
-                    disabled={pastStates.length === 0}
-                    onClick={handleUndo}
-                    title="Undo"
-                  >
-                    <Undo size={14} style={{ opacity: pastStates.length === 0 ? 0.4 : 1 }} />
-                  </button>
-                  <button 
-                    className="btn btn-secondary" 
-                    style={{ padding: '6px 10px' }} 
-                    disabled={futureStates.length === 0}
-                    onClick={handleRedo}
-                    title="Redo"
-                  >
-                    <Redo size={14} style={{ opacity: futureStates.length === 0 ? 0.4 : 1 }} />
-                  </button>
-
-                  <button 
-                    className="btn btn-secondary" 
-                    onClick={() => {
-                      setIsLocked(!isLocked);
-                      setIsDirty(true);
-                    }}
-                    style={{ 
-                      padding: '6px 10px', 
-                      borderColor: isLocked ? 'var(--warning)' : undefined, 
-                      color: isLocked ? 'var(--warning)' : undefined 
-                    }}
-                    title={isLocked ? "Unlock Canvas Layout" : "Lock Canvas Layout"}
-                  >
-                    {isLocked ? <Lock size={14} /> : <Unlock size={14} />}
-                    <span>{isLocked ? 'Locked' : 'Lock'}</span>
-                  </button>
-
-                  <button 
-                    className="btn btn-secondary" 
-                    onClick={() => {
-                      setEditingConfigWf({ ...activeWorkflow });
-                      setPage('workflow_settings');
-                    }}
-                    style={{ padding: '6px 10px' }}
-                    title="Workflow Configuration Settings"
-                  >
-                    <Settings size={14} />
-                    <span>Settings</span>
-                  </button>
-
-                  <button 
-                    className="btn btn-secondary" 
-                    onClick={saveCanvas} 
-                    disabled={!isDirty} 
-                    style={{ opacity: isDirty ? 1 : 0.5, cursor: isDirty ? 'pointer' : 'not-allowed' }}
-                  >
-                    <Save size={16} />
-                    <span>Save</span>
-                  </button>
-                  <button className="btn btn-primary" onClick={runTestWorkflow}>
-                    <Play size={16} />
-                    <span>Run Flow</span>
-                  </button>
-                </div>
               </div>
 
-              {/* React Flow Editor */}
-              <ReactFlow
-                nodes={nodes}
-                edges={edges}
-                onNodesChange={onNodesChange}
-                onEdgesChange={onEdgesChange}
-                onConnect={onConnect}
-                nodeTypes={nodeTypes}
-                onNodeClick={onNodeClick}
-                onEdgeClick={onEdgeClick}
-                onInit={onInitReactFlow}
-                onDragOver={onDragOver}
-                onDrop={onDrop}
-                fitView
-                fitViewOptions={{ maxZoom: 1.2 }}
-                nodesDraggable={!isLocked}
-                nodesConnectable={!isLocked}
-              >
-                <Controls />
-                <MiniMap style={{ backgroundColor: 'var(--bg-secondary)', border: '1px solid var(--border-color)' }} />
-                <Background color="var(--text-muted)" gap={16} size={1} />
-              </ReactFlow>
+              {/* Centre: node palette with scroll arrows */}
+              <div style={{ flex: 1, display: 'flex', alignItems: 'center', minWidth: 0, position: 'relative' }}>
+                {/* Left scroll arrow */}
+                {paletteScroll.left && (
+                  <button className="palette-scroll-btn palette-scroll-btn--left" onClick={() => scrollPalette(-220)} title="Scroll left">
+                    <ChevronLeft size={13} />
+                  </button>
+                )}
+
+                <div className="editor-palette-bar" ref={paletteRef} onScroll={checkPaletteScroll}
+                  style={{ scrollbarWidth: 'none' } as React.CSSProperties}
+                >
+                  <span className="editor-palette-label">Add Step</span>
+                  <div className="editor-palette-divider" />
+                  {[
+                    { type: 'auth',      icon: <Key size={13} />,       label: 'Auth',      color: '#eab308',          desc: 'Generate JWT / bearer tokens for API calls' },
+                    { type: 'api',       icon: <Send size={13} />,      label: 'REST API',  color: 'var(--accent)',     desc: 'Make HTTP requests to any REST endpoint' },
+                    { type: 'db_sp',     icon: <Database size={13} />,  label: 'DB / SP',   color: 'var(--info)',       desc: 'Run SQL queries or stored procedures' },
+                    { type: 'condition', icon: <GitBranch size={13} />, label: 'Condition', color: 'var(--warning)',    desc: 'Branch execution on expression evaluation' },
+                    { type: 'loop',      icon: <RefreshCw size={13} />, label: 'Loop',      color: '#f472b6',           desc: 'Iterate over an array or repeat steps' },
+                    { type: 'script',    icon: <Terminal size={13} />,  label: 'Script',    color: '#a855f7',           desc: 'Execute custom JavaScript or C# code' },
+                    { type: 'wait',      icon: <Clock size={13} />,     label: 'Wait',      color: '#38bdf8',           desc: 'Pause execution for a set duration' },
+                  ].map(({ type, icon, label, color, desc }) => (
+                    <button
+                      key={type}
+                      className="editor-palette-chip"
+                      draggable
+                      onDragStart={(e) => onDragStart(e, type)}
+                      onClick={() => addNodeToCanvas(type)}
+                    >
+                      <span style={{ color, display: 'flex', alignItems: 'center' }}>{icon}</span>
+                      <span>{label}</span>
+                      <span className="editor-palette-chip-tooltip">{desc}</span>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Right scroll arrow */}
+                {paletteScroll.right && (
+                  <button className="palette-scroll-btn palette-scroll-btn--right" onClick={() => scrollPalette(220)} title="Scroll right">
+                    <ChevronRight size={13} />
+                  </button>
+                )}
+              </div>
+
+              {/* Right: action controls */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                <div className="editor-topbar-btn-group">
+                  <button
+                    className="editor-topbar-btn"
+                    disabled={pastStates.length === 0}
+                    onClick={handleUndo}
+                    title="Undo (Ctrl+Z)"
+                  >
+                    <Undo size={14} style={{ opacity: pastStates.length === 0 ? 0.35 : 1 }} />
+                  </button>
+                  <button
+                    className="editor-topbar-btn"
+                    disabled={futureStates.length === 0}
+                    onClick={handleRedo}
+                    title="Redo (Ctrl+Y)"
+                  >
+                    <Redo size={14} style={{ opacity: futureStates.length === 0 ? 0.35 : 1 }} />
+                  </button>
+                </div>
+
+                <button
+                  className={`editor-topbar-btn${isLocked ? ' editor-topbar-btn--warning' : ''}`}
+                  onClick={() => { setIsLocked(!isLocked); setIsDirty(true); }}
+                  title={isLocked ? 'Unlock canvas' : 'Lock canvas'}
+                >
+                  {isLocked ? <Lock size={14} /> : <Unlock size={14} />}
+                  <span>{isLocked ? 'Locked' : 'Lock'}</span>
+                </button>
+
+                <button
+                  className="editor-topbar-btn"
+                  onClick={() => { setEditingConfigWf({ ...activeWorkflow }); setPage('workflow_settings'); }}
+                  title="Workflow settings"
+                >
+                  <Settings size={14} />
+                  <span>Settings</span>
+                </button>
+
+                <button
+                  className={`editor-topbar-btn editor-topbar-btn--save${isDirty ? ' dirty' : ''}`}
+                  onClick={saveCanvas}
+                  disabled={!isDirty}
+                  title={isDirty ? 'Save changes' : 'No unsaved changes'}
+                >
+                  <Save size={14} />
+                  <span>Save</span>
+                  {isDirty && <span className="editor-save-dot" />}
+                </button>
+
+                <button className="editor-topbar-btn editor-topbar-btn--run" onClick={runTestWorkflow}>
+                  <Play size={14} />
+                  <span>Run Flow</span>
+                </button>
+              </div>
             </div>
 
-            {/* Config Drawer — only shows on node click */}
-            {selectedNode && (
-              <div className="config-drawer-panel" style={{
-                width: '28%',
-                minWidth: '260px',
-                maxWidth: '480px',
-                height: '100%',
-                flexShrink: 0,
-                borderLeft: '1px solid var(--border-color)',
-                overflow: 'hidden'
-              }}>
-                <NodeConfigurator 
-                  node={selectedNode} 
-                  onChange={handleConfiguratorChange}
-                  onClose={() => setSelectedNode(null)}
-                  onDelete={deleteNode}
-                  allNodes={nodes}
+            {/* ── Canvas + Config Drawer row ────────────────────────────────── */}
+            <div style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}>
+
+              {/* React Flow Editor */}
+              <div style={{ flex: 1, height: '100%', position: 'relative', minWidth: 0 }}>
+                <ReactFlow
+                  nodes={nodes}
+                  edges={edges}
+                  onNodesChange={onNodesChange}
+                  onEdgesChange={onEdgesChange}
+                  onConnect={onConnect}
+                  nodeTypes={nodeTypes}
+                  onNodeClick={onNodeClick}
+                  onEdgeClick={onEdgeClick}
+                  onInit={onInitReactFlow}
+                  onDragOver={onDragOver}
+                  onDrop={onDrop}
+                  fitView
+                  fitViewOptions={{ maxZoom: 1.2 }}
+                  nodesDraggable={!isLocked}
+                  nodesConnectable={!isLocked}
+                >
+                  <Controls />
+                  <MiniMap style={{ backgroundColor: 'var(--bg-secondary)', border: '1px solid var(--border-color)' }} />
+                  <Background color="var(--text-muted)" gap={16} size={1} />
+                </ReactFlow>
+              </div>
+
+              {/* Config Drawer — only shows on node click */}
+              {selectedNode && (
+                <div className="config-drawer-panel" style={{
+                  width: '28%',
+                  minWidth: '260px',
+                  maxWidth: '480px',
+                  height: '100%',
+                  flexShrink: 0,
+                  borderLeft: '1px solid var(--border-color)',
+                  overflow: 'hidden'
+                }}>
+                  <NodeConfigurator
+                    node={selectedNode}
+                    onChange={handleConfiguratorChange}
+                    onClose={() => setSelectedNode(null)}
+                    onDelete={deleteNode}
+                    allNodes={nodes}
                   isLocked={isLocked}
                 />
               </div>
             )}
-          </div>
+          </div>{/* /canvas+drawer row */}
+        </div>
         )}
 
         {/* History Runs List page */}
