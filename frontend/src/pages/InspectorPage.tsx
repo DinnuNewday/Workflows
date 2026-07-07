@@ -1,5 +1,7 @@
 import React from 'react';
 import axios from 'axios';
+import { useNavigate } from 'react-router-dom';
+import { buildRoute } from '../routes';
 import {
   Folder, Plus, Trash2, ArrowLeft, Send, Database, GitBranch, RefreshCw,
   Key, Settings, Play, History, Activity, AlertCircle, CheckCircle, Copy, Terminal,
@@ -13,6 +15,7 @@ import { NodeConfigurator } from '../components/NodeConfigurator';
 
 export function InspectorPage() {
   const ctx = useAppContext();
+  const navigate = useNavigate();
   const {
     page, setPage, activeProject, setActiveProject, activeWorkflow, setActiveWorkflow,
     activeRunId, projects, setProjects, workflows, setWorkflows, runs, nodeExecutions,
@@ -143,7 +146,7 @@ export function InspectorPage() {
             async () => {
               await axios.delete(`/api/runs/${inspectorRun.id}`, { data: { reason: 'Deleted from inspector view' } });
               showToast('Run deleted and archived.', 'success');
-              setPage('runs');
+              navigate(activeWorkflow ? buildRoute.runs(activeProject.id, activeWorkflow.id) : buildRoute.runs(activeProject.id));
               fetchRuns(activeWorkflow?.id);
             },
             'Delete & Archive'

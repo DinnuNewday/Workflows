@@ -1,4 +1,6 @@
 import React from 'react';
+import { useNavigate } from 'react-router-dom';
+import { buildRoute } from '../routes';
 import {
   Folder, Plus, Trash2, ArrowLeft, Send, Database, GitBranch, RefreshCw,
   Key, Settings, Play, History, Activity, AlertCircle, CheckCircle, Copy, Terminal,
@@ -10,6 +12,7 @@ import { useAppContext } from '../context/AppContext';
 
 export function AdminPage() {
   const ctx = useAppContext();
+  const navigate = useNavigate();
   const {
     page, setPage, activeProject, setActiveProject, activeWorkflow, setActiveWorkflow,
     activeRunId, projects, setProjects, workflows, setWorkflows, runs, nodeExecutions,
@@ -45,7 +48,7 @@ export function AdminPage() {
 
     <div className="top-header">
       <div className="page-title-area" style={{ flexDirection: 'row', alignItems: 'center', gap: '12px' }}>
-        <button className="btn btn-secondary" style={{ padding: '8px' }} onClick={() => setPage('projects')}>
+        <button className="btn btn-secondary" style={{ padding: '8px' }} onClick={() => navigate(buildRoute.home())}>
           <ArrowLeft size={16} />
         </button>
         <div>

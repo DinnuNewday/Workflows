@@ -1,4 +1,6 @@
 import React from 'react';
+import { useNavigate } from 'react-router-dom';
+import { buildRoute } from '../routes';
 import {
   Folder, Plus, Trash2, ArrowLeft, Send, Database, GitBranch, RefreshCw,
   Key, Settings, Play, History, Activity, AlertCircle, CheckCircle, Copy, Terminal,
@@ -12,6 +14,7 @@ import { NodeConfigurator } from '../components/NodeConfigurator';
 
 export function WorkflowSettingsPage() {
   const ctx = useAppContext();
+  const navigate = useNavigate();
   const {
     page, setPage, activeProject, setActiveProject, activeWorkflow, setActiveWorkflow,
     activeRunId, projects, setProjects, workflows, setWorkflows, runs, nodeExecutions,
@@ -64,7 +67,7 @@ export function WorkflowSettingsPage() {
   <div style={{ display: 'flex', flexDirection: 'column', flex: 1, overflowY: 'auto' }}>
     <div className="top-header">
       <div className="page-title-area" style={{ flexDirection: 'row', alignItems: 'center', gap: '12px' }}>
-        <button className="btn btn-secondary" style={{ padding: '8px' }} onClick={() => setPage('editor')}>
+        <button className="btn btn-secondary" style={{ padding: '8px' }} onClick={() => navigate(buildRoute.editor(activeProject.id, activeWorkflow.id))}>
           <ArrowLeft size={16} />
         </button>
         <div>
@@ -501,7 +504,7 @@ export function WorkflowSettingsPage() {
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', borderTop: '1px solid var(--border-color)', paddingTop: '16px' }}>
-          <button type="button" className="btn btn-secondary" onClick={() => setPage('editor')}>Back to Designer</button>
+              <button type="button" className="btn btn-secondary" onClick={() => navigate(buildRoute.editor(activeProject.id, activeWorkflow.id))}>Back to Designer</button>
           <button type="submit" className="btn btn-primary">Save Settings</button>
         </div>
       </form>

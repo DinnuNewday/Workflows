@@ -1,4 +1,6 @@
 import React from 'react';
+import { useNavigate } from 'react-router-dom';
+import { buildRoute } from '../routes';
 import {
   Folder, Plus, Trash2, ArrowLeft, Send, Database, GitBranch, RefreshCw,
   Key, Settings, Play, History, Activity, AlertCircle, CheckCircle, Copy, Terminal,
@@ -12,6 +14,7 @@ import { NodeConfigurator } from '../components/NodeConfigurator';
 
 export function ProfilePage() {
   const ctx = useAppContext();
+  const navigate = useNavigate();
   const {
     page, setPage, activeProject, setActiveProject, activeWorkflow, setActiveWorkflow,
     activeRunId, projects, setProjects, workflows, setWorkflows, runs, nodeExecutions,
@@ -65,7 +68,7 @@ export function ProfilePage() {
 
   <div className="top-header">
     <div className="page-title-area" style={{ flexDirection: 'row', alignItems: 'center', gap: '12px' }}>
-      <button className="btn btn-secondary" style={{ padding: '8px' }} onClick={() => setPage('projects')}>
+      <button className="btn btn-secondary" style={{ padding: '8px' }} onClick={() => navigate(buildRoute.home())}>
         <ArrowLeft size={16} />
       </button>
       <div>
@@ -242,7 +245,7 @@ export function ProfilePage() {
 
     {/* ── Action Bar ── */}
     <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '12px', padding: '4px 0 24px' }}>
-      <button className="btn btn-secondary" onClick={() => setPage('projects')} style={{ fontSize: '0.85rem' }}>
+          <button className="btn btn-secondary" onClick={() => navigate(buildRoute.home())} style={{ fontSize: '0.85rem' }}>
         Discard Changes
       </button>
       <button className="btn btn-primary" onClick={handleSaveProfile} disabled={profileSaving}

@@ -1,4 +1,6 @@
 import React from 'react';
+import { useNavigate } from 'react-router-dom';
+import { buildRoute } from '../routes';
 import {
   Folder, Plus, Trash2, ArrowLeft, Send, Database, GitBranch, RefreshCw,
   Key, Settings, Play, History, Activity, AlertCircle, CheckCircle, Copy, Terminal,
@@ -12,6 +14,7 @@ import { NodeConfigurator } from '../components/NodeConfigurator';
 
 export function WorkflowsPage() {
   const ctx = useAppContext();
+  const navigate = useNavigate();
   const {
     page, setPage, activeProject, setActiveProject, activeWorkflow, setActiveWorkflow,
     activeRunId, projects, setProjects, workflows, setWorkflows, runs, nodeExecutions,
@@ -64,7 +67,7 @@ export function WorkflowsPage() {
 <>
   <div className="top-header">
     <div className="page-title-area" style={{ flexDirection: 'row', alignItems: 'center', gap: '12px' }}>
-      <button className="btn btn-secondary" style={{ padding: '8px' }} onClick={() => setPage('projects')}>
+      <button className="btn btn-secondary" style={{ padding: '8px' }} onClick={() => navigate(buildRoute.home())}>
         <ArrowLeft size={16} />
       </button>
       <div>
@@ -254,7 +257,7 @@ export function WorkflowsPage() {
                           className="btn btn-secondary"
                           disabled={wfLocked}
                           style={{ height: '30px', padding: '0 11px', fontSize: '0.76rem', gap: '5px', opacity: wfLocked ? 0.4 : 1, cursor: wfLocked ? 'not-allowed' : 'pointer' }}
-                          onClick={(e) => { if (wfLocked) { e.stopPropagation(); return; } e.stopPropagation(); setActiveWorkflow(w); setEditingConfigWf({ ...w }); setPage('workflow_settings'); }}
+                          onClick={(e) => { if (wfLocked) { e.stopPropagation(); return; } e.stopPropagation(); setActiveWorkflow(w); setEditingConfigWf({ ...w }); navigate(buildRoute.workflowSettings(activeProject.id, w.id)); }}
                           title={wfLocked ? 'Unlock workflow to change settings' : 'Workflow settings'}
                         >
                           <Settings size={12} /><span>Settings</span>
@@ -438,7 +441,7 @@ export function WorkflowsPage() {
                           className="btn btn-secondary"
                           disabled={wfLocked}
                           style={{ height: '26px', width: '26px', padding: '0', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, opacity: wfLocked ? 0.4 : 1, cursor: wfLocked ? 'not-allowed' : 'pointer' }}
-                          onClick={(e) => { if (wfLocked) { e.stopPropagation(); return; } e.stopPropagation(); setActiveWorkflow(w); setEditingConfigWf({ ...w }); setPage('workflow_settings'); }}
+                          onClick={(e) => { if (wfLocked) { e.stopPropagation(); return; } e.stopPropagation(); setActiveWorkflow(w); setEditingConfigWf({ ...w }); navigate(buildRoute.workflowSettings(activeProject.id, w.id)); }}
                           title={wfLocked ? 'Unlock to edit settings' : 'Workflow settings'}
                         >
                           <Settings size={11} />

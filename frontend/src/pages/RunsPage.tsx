@@ -1,5 +1,7 @@
 import React from 'react';
 import axios from 'axios';
+import { useNavigate } from 'react-router-dom';
+import { buildRoute } from '../routes';
 import {
   Folder, Plus, Trash2, ArrowLeft, Send, Database, GitBranch, RefreshCw,
   Key, Settings, Play, History, Activity, AlertCircle, CheckCircle, Copy, Terminal,
@@ -13,6 +15,7 @@ import { NodeConfigurator } from '../components/NodeConfigurator';
 
 export function RunsPage() {
   const ctx = useAppContext();
+  const navigate = useNavigate();
   const {
     page, setPage, activeProject, setActiveProject, activeWorkflow, setActiveWorkflow,
     activeRunId, projects, setProjects, workflows, setWorkflows, runs, nodeExecutions,
@@ -65,7 +68,7 @@ export function RunsPage() {
 <>
   <div className="top-header">
     <div className="page-title-area" style={{ flexDirection: 'row', alignItems: 'center', gap: '12px' }}>
-      <button className="btn btn-secondary" style={{ padding: '8px' }} onClick={() => setPage(activeWorkflow ? 'workflows' : 'projects')}>
+      <button className="btn btn-secondary" style={{ padding: '8px' }} onClick={() => navigate(activeWorkflow ? buildRoute.workflows(activeProject.id) : buildRoute.home())}>
         <ArrowLeft size={16} />
       </button>
       <div>

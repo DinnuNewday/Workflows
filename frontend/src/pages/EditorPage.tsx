@@ -1,5 +1,7 @@
 import React from 'react';
 import axios from 'axios';
+import { useNavigate } from 'react-router-dom';
+import { buildRoute } from '../routes';
 import {
   Folder, Plus, Trash2, ArrowLeft, Send, Database, GitBranch, RefreshCw,
   Key, Settings, Play, History, Activity, AlertCircle, CheckCircle, Copy, Terminal,
@@ -13,6 +15,7 @@ import { NodeConfigurator } from '../components/NodeConfigurator';
 
 export function EditorPage() {
   const ctx = useAppContext();
+  const navigate = useNavigate();
   const {
     page, setPage, activeProject, setActiveProject, activeWorkflow, setActiveWorkflow,
     activeRunId, projects, setProjects, workflows, setWorkflows, runs, nodeExecutions,
@@ -68,7 +71,7 @@ export function EditorPage() {
   <div className="editor-topbar">
     {/* Left: back + workflow name */}
     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
-      <button className="editor-topbar-btn" onClick={() => setPage('workflows')} title="Back to workflows">
+      <button className="editor-topbar-btn" onClick={() => navigate(buildRoute.workflows(activeProject.id))} title="Back to workflows">
         <ArrowLeft size={14} />
       </button>
       <div style={{ borderLeft: '1px solid var(--border-color)', paddingLeft: '12px' }}>
@@ -119,7 +122,7 @@ export function EditorPage() {
         <span>{isLocked ? 'Locked' : 'Lock'}</span>
       </button>
 
-      <button className="editor-topbar-btn" onClick={() => { setEditingConfigWf({ ...activeWorkflow }); setPage('workflow_settings'); }} title="Workflow settings">
+      <button className="editor-topbar-btn" onClick={() => { setEditingConfigWf({ ...activeWorkflow }); navigate(buildRoute.workflowSettings(activeProject.id, activeWorkflow.id)); }} title="Workflow settings">
         <Settings size={14} /><span>Settings</span>
       </button>
 
