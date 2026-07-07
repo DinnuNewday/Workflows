@@ -624,6 +624,14 @@ export async function executeNode(
           // ─── C# Script Execution via .NET CLI ───────────────────────────────
           logs.push('Preparing C# execution environment...');
 
+          // Pre-flight: verify .NET SDK is installed before doing any file I/O
+          const sdkCheck = spawnSync('dotnet', ['--version'], { encoding: 'utf8', timeout: 10_000 });
+          if (sdkCheck.status !== 0 || sdkCheck.error) {
+            const hint = 'Install the .NET SDK from https://dotnet.microsoft.com/download and restart the server.';
+            throw new Error(`C# script execution requires the .NET SDK which was not found on this server. ${hint}`);
+          }
+          logs.push(`Detected .NET SDK: ${(sdkCheck.stdout || '').trim()}`);
+
           // Resolve the cache directory relative to the backend root
           const cacheRoot = path.resolve(__dirname, '..', '..', '..', 'data', 'csharp_cache');
           fs.mkdirSync(cacheRoot, { recursive: true });
