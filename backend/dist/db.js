@@ -381,6 +381,7 @@ async function initDb() {
     await runMigration("ALTER TABLE users ADD display_name VARCHAR(255);");
     await runMigration("ALTER TABLE users ADD theme VARCHAR(20) DEFAULT 'dark';");
     await runMigration("ALTER TABLE users ADD active INT DEFAULT 1;");
+    await runMigration("ALTER TABLE users ADD preferences TEXT;");
     // Seed default example if empty
     const projectCount = await activeDb.get('SELECT COUNT(*) as count FROM projects');
     const count = projectCount?.count ?? 0;

@@ -373,7 +373,13 @@ export default function App() {
   }, [futureStates, nodes, edges, setNodes, setEdges, showToast]);
 
   // Sidebar collapse & Light theme states
-  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('orchestrator_user');
+      if (saved) return JSON.parse(saved)?.preferences?.sidebarCollapsed === true;
+    } catch {}
+    return false;
+  });
   const [isLightTheme, setIsLightTheme] = useState<boolean>(() => {
     const saved = localStorage.getItem('orchestrator_user');
     if (saved) {
@@ -410,15 +416,28 @@ export default function App() {
     if (!currentUser) return;
     const theme = isLight ? 'light' : 'dark';
     try {
-      await axios.put('/api/auth/profile', {
-        userId: currentUser.id,
-        theme
-      });
+      await axios.put('/api/auth/profile', { userId: currentUser.id, theme });
       const updated = { ...currentUser, theme };
       localStorage.setItem('orchestrator_user', JSON.stringify(updated));
       setCurrentUser(updated);
     } catch (e) {
       console.warn('Could not persist theme preference', e);
+    }
+  };
+
+  // Generic helper to persist a single UI preference key to the server
+  const savePreference = async (key: string, value: any) => {
+    if (!currentUser) return;
+    try {
+      const res = await axios.put('/api/auth/profile', {
+        userId: currentUser.id,
+        preferences: { [key]: value }
+      });
+      const updated = { ...currentUser, preferences: res.data.preferences ?? { [key]: value } };
+      localStorage.setItem('orchestrator_user', JSON.stringify(updated));
+      setCurrentUser(updated);
+    } catch (e) {
+      console.warn('Could not persist preference', key, e);
     }
   };
 
@@ -736,44 +755,6 @@ export default function App() {
     } else if (field === 'reason') {
       setAuditSort(prev => prev === 'reason-asc' ? 'reason-desc' : 'reason-asc');
       setAuditPage(1);
-    }
-  };
-
-  const getProjectSortIndicator = (field: 'name' | 'desc' | 'created' | 'updated' | 'status', currentSort: string) => {
-    if (field === 'name') {
-      if (currentSort === 'name-desc') return ' ▼';
-      if (currentSort === 'name-asc') return ' ▲';
-    }
-    if (field === 'desc') {
-      if (currentSort === 'desc-desc') return ' ▼';
-      if (currentSort === 'desc-asc') return ' ▲';
-    }
-    if (field === 'created') {
-      if (currentSort === 'created-desc') return ' ▼';
-      if (currentSort === 'created-asc') return ' ▲';
-    }
-    if (field === 'updated') {
-      if (currentSort === 'updated-desc') return ' ▼';
-      if (currentSort === 'updated-asc') return ' ▲';
-    }
-    if (field === 'status') {
-      if (currentSort === 'status-desc') return ' ▼';
-      if (currentSort === 'status-asc') return ' ▲';
-    }
-    return ' ↕';
-  };
-
-  const handleToggleProjectSort = (field: string) => {
-    if (field === 'name') {
-      setProjectSort(prev => prev === 'name-asc' ? 'name-desc' : 'name-asc');
-    } else if (field === 'desc') {
-      setProjectSort(prev => prev === 'desc-asc' ? 'desc-desc' : 'desc-asc');
-    } else if (field === 'created') {
-      setProjectSort(prev => prev === 'created-desc' ? 'created-asc' : 'created-desc');
-    } else if (field === 'updated') {
-      setProjectSort(prev => prev === 'updated-desc' ? 'updated-asc' : 'updated-desc');
-    } else if (field === 'status') {
-      setProjectSort(prev => prev === 'status-asc' ? 'status-desc' : 'status-asc');
     }
   };
 
@@ -1100,6 +1081,42 @@ export default function App() {
       fetchWorkflows(activeProject.id);
     } catch (err) {
       console.error('Error toggling workflow active state:', err);
+    }
+  };
+
+  const handleToggleWorkflowLock = async (w: any, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const nextLocked = !w.trigger_config?.isLocked;
+    // Optimistic update in local list
+    setWorkflows(prev => prev.map(wf =>
+      wf.id === w.id
+        ? { ...wf, trigger_config: { ...(wf.trigger_config || {}), isLocked: nextLocked } }
+        : wf
+    ));
+    try {
+      const updatedConfig = { ...(w.trigger_config || {}), isLocked: nextLocked };
+      await axios.put(`/api/workflows/${w.id}`, {
+        name: w.name,
+        description: w.description,
+        trigger_type: w.trigger_type,
+        trigger_config: updatedConfig,
+        input_schema: w.input_schema,
+        result_schema: w.result_schema,
+        alias: w.alias,
+        auth_token: w.auth_token,
+        nodes: w.nodes || [],
+        edges: w.edges || [],
+        createNewVersion: false
+      });
+      showToast(nextLocked ? `"${w.name}" locked` : `"${w.name}" unlocked`, 'info');
+    } catch (err: any) {
+      // Revert optimistic update on failure
+      setWorkflows(prev => prev.map(wf =>
+        wf.id === w.id
+          ? { ...wf, trigger_config: { ...(wf.trigger_config || {}), isLocked: !nextLocked } }
+          : wf
+      ));
+      showToast('Failed to toggle lock: ' + (err.response?.data?.error || err.message), 'error');
     }
   };
 
@@ -1652,7 +1669,7 @@ export default function App() {
           {!sidebarCollapsed && (
             <button
               className="sidebar-collapse-btn"
-              onClick={() => setSidebarCollapsed(true)}
+              onClick={() => { setSidebarCollapsed(true); savePreference('sidebarCollapsed', true); }}
               title="Collapse sidebar"
             >
               <ChevronLeft size={13} />
@@ -1665,7 +1682,7 @@ export default function App() {
           <div style={{ display: 'flex', justifyContent: 'center', padding: '6px 0 4px' }}>
             <button
               className="sidebar-collapse-btn"
-              onClick={() => setSidebarCollapsed(false)}
+              onClick={() => { setSidebarCollapsed(false); savePreference('sidebarCollapsed', false); }}
               title="Expand sidebar"
               style={{ width: '30px', height: '30px' }}
             >
@@ -2462,142 +2479,152 @@ export default function App() {
                 <h1 className="page-title">Projects Dashboard</h1>
                 <span className="page-subtitle">Manage workspace scopes and trigger environments</span>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <input 
-                  type="text" 
-                  className="form-input" 
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <input
+                  type="text"
+                  className="form-input"
                   style={{ width: '200px', height: '32px', fontSize: '0.8rem', padding: '4px 10px' }}
-                  placeholder="Search projects..." 
+                  placeholder="Search projects..."
                   value={projectSearch}
                   onChange={(e) => setProjectSearch(e.target.value)}
                 />
+                <select
+                  className="form-select"
+                  style={{ height: '32px', padding: '4px 8px', fontSize: '0.8rem', width: '160px' }}
+                  value={projectSort}
+                  onChange={(e) => setProjectSort(e.target.value)}
+                >
+                  <option value="name-asc">Name: A → Z</option>
+                  <option value="name-desc">Name: Z → A</option>
+                  <option value="created-desc">Newest First</option>
+                  <option value="created-asc">Oldest First</option>
+                  <option value="updated-desc">Recently Updated</option>
+                  <option value="status-desc">Active First</option>
+                  <option value="status-asc">Inactive First</option>
+                </select>
                 {currentUser?.role === 'admin' && (
                   <button className="btn btn-primary" onClick={() => { setIsEditingProject(false); setNewProject({ name: '', description: '' }); setShowProjectModal(true); }}>
-                    <Plus size={16} />
-                    <span>New Project</span>
+                    <Plus size={16} /><span>New Project</span>
                   </button>
                 )}
               </div>
             </div>
 
-            <div style={{ padding: '20px', overflowY: 'auto', flex: 1 }}>
-              <div className="run-table-scroll-container">
-              <table className="run-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
-                <thead>
-                  <tr>
-                    <th 
-                      style={{ cursor: 'pointer', userSelect: 'none' }}
-                      onClick={(e) => { e.stopPropagation(); handleToggleProjectSort('name'); }}
-                      title="Click to sort by Project Name"
-                    >
-                      Project Name
-                      <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: projectSort.startsWith('name') ? 1 : 0.3 }}>
-                        {getProjectSortIndicator('name', projectSort)}
-                      </span>
-                    </th>
-                    <th 
-                      style={{ cursor: 'pointer', userSelect: 'none' }}
-                      onClick={(e) => { e.stopPropagation(); handleToggleProjectSort('desc'); }}
-                      title="Click to sort by Description"
-                    >
-                      Description
-                      <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: projectSort.startsWith('desc') ? 1 : 0.3 }}>
-                        {getProjectSortIndicator('desc', projectSort)}
-                      </span>
-                    </th>
-                    <th 
-                      style={{ cursor: 'pointer', userSelect: 'none' }}
-                      onClick={(e) => { e.stopPropagation(); handleToggleProjectSort('created'); }}
-                      title="Click to sort by Creation date"
-                    >
-                      Created At
-                      <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: projectSort.startsWith('created') ? 1 : 0.3 }}>
-                        {getProjectSortIndicator('created', projectSort)}
-                      </span>
-                    </th>
-                    <th 
-                      style={{ cursor: 'pointer', userSelect: 'none' }}
-                      onClick={(e) => { e.stopPropagation(); handleToggleProjectSort('updated'); }}
-                      title="Click to sort by Update date"
-                    >
-                      Updated At
-                      <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: projectSort.startsWith('updated') ? 1 : 0.3 }}>
-                        {getProjectSortIndicator('updated', projectSort)}
-                      </span>
-                    </th>
-                    <th 
-                      style={{ width: '100px', cursor: 'pointer', userSelect: 'none' }}
-                      onClick={(e) => { e.stopPropagation(); handleToggleProjectSort('status'); }}
-                      title="Click to sort by Activation status"
-                    >
-                      Status
-                      <span style={{ fontSize: '0.65rem', marginLeft: '4px', opacity: projectSort.startsWith('status') ? 1 : 0.3 }}>
-                        {getProjectSortIndicator('status', projectSort)}
-                      </span>
-                    </th>
-                    {currentUser?.role === 'admin' && <th style={{ width: '120px', textAlign: 'right' }}>Actions</th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredProjects.map((project) => (
-                    <tr 
+            {/* Stats bar */}
+            <div style={{ display: 'flex', gap: '1px', borderBottom: '1px solid var(--border-color)', background: 'var(--bg-secondary)', flexShrink: 0 }}>
+              {[
+                { label: 'Total Projects', value: projects.length },
+                { label: 'Active', value: projects.filter(p => p.active === 1).length, color: 'var(--success)' },
+                { label: 'Inactive', value: projects.filter(p => p.active !== 1).length, color: 'var(--text-dark)' },
+                { label: 'Showing', value: filteredProjects.length },
+              ].map((stat, i) => (
+                <div key={i} style={{ padding: '8px 20px', display: 'flex', alignItems: 'center', gap: '8px', borderRight: '1px solid var(--border-color)' }}>
+                  <span style={{ fontSize: '1.1rem', fontWeight: 800, color: stat.color || 'var(--text-main)', lineHeight: 1 }}>{stat.value}</span>
+                  <span style={{ fontSize: '0.7rem', color: 'var(--text-dark)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{stat.label}</span>
+                </div>
+              ))}
+            </div>
+
+            <div style={{ padding: '20px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              {filteredProjects.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '80px 0', color: 'var(--text-muted)' }}>
+                  <Folder size={48} style={{ opacity: 0.2, marginBottom: '16px' }} />
+                  <h3 style={{ marginBottom: '8px' }}>No projects found</h3>
+                  <p style={{ fontSize: '0.85rem' }}>Try adjusting your search, or create a new project.</p>
+                </div>
+              ) : (
+                filteredProjects.map((project, _idx) => {
+                  const initials = project.name.trim().split(/\s+/).slice(0, 2).map((w: string) => w[0]?.toUpperCase()).join('');
+                  const avatarColors = ['#6366f1','#10b981','#f59e0b','#ef4444','#06b6d4','#8b5cf6','#ec4899','#14b8a6'];
+                  const avatarBg = avatarColors[project.name.charCodeAt(0) % avatarColors.length];
+                  const isActive = project.active === 1;
+
+                  return (
+                    <div
                       key={project.id}
+                      className="project-row-card"
                       onClick={() => handleSelectProject(project)}
-                      style={{ cursor: 'pointer' }}
                     >
-                      <td style={{ fontWeight: 600, color: 'var(--text-main)' }}>{project.name}</td>
-                      <td style={{ color: 'var(--text-muted)' }}>{project.description || 'No description'}</td>
-                      <td>{new Date(project.created_at).toLocaleString()}</td>
-                      <td>{project.updated_at ? new Date(project.updated_at).toLocaleString() : '—'}</td>
-                      <td>
-                        {currentUser?.role === 'admin' ? (
-                          <button
-                            className={`badge ${project.active === 1 ? 'badge-completed' : 'badge-failed'}`}
-                            style={{ border: 'none', cursor: 'pointer' }}
-                            onClick={(e) => handleToggleActiveProject(project, e)}
-                            title="Toggle active status"
+                      {/* Avatar */}
+                      <div style={{
+                        width: '36px', height: '36px', borderRadius: '8px', flexShrink: 0,
+                        background: `linear-gradient(135deg, ${avatarBg}cc, ${avatarBg}88)`,
+                        border: `1px solid ${avatarBg}44`,
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        fontSize: '0.78rem', fontWeight: 800, color: '#fff',
+                        boxShadow: `0 2px 8px ${avatarBg}33`,
+                      }}>
+                        {initials}
+                      </div>
+
+                      {/* Name + description */}
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '2px' }}>
+                          <span style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '320px' }}>
+                            {project.name}
+                          </span>
+                          {/* Status pill */}
+                          <div
+                            onClick={(e) => { e.stopPropagation(); if (currentUser?.role === 'admin') handleToggleActiveProject(project, e); }}
+                            title={currentUser?.role === 'admin' ? (isActive ? 'Click to deactivate' : 'Click to activate') : undefined}
+                            style={{
+                              display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0,
+                              padding: '2px 8px', fontSize: '0.66rem', fontWeight: 700,
+                              cursor: currentUser?.role === 'admin' ? 'pointer' : 'default',
+                              background: isActive ? 'rgba(16,185,129,0.1)' : 'rgba(100,116,139,0.08)',
+                              color: isActive ? 'var(--success)' : 'var(--text-dark)',
+                              border: `1px solid ${isActive ? 'rgba(16,185,129,0.25)' : 'rgba(100,116,139,0.2)'}`,
+                            }}
                           >
-                            {project.active === 1 ? 'Active' : 'Inactive'}
-                          </button>
-                        ) : (
-                          <span className={`badge ${project.active === 1 ? 'badge-completed' : 'badge-failed'}`}>
-                            {project.active === 1 ? 'Active' : 'Inactive'}
+                            <div style={{ width: '4px', height: '4px', borderRadius: '50%', background: 'currentColor', flexShrink: 0 }} />
+                            {isActive ? 'Active' : 'Inactive'}
+                          </div>
+                        </div>
+                        <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', margin: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '500px' }}>
+                          {project.description || <span style={{ fontStyle: 'italic', color: 'var(--text-dark)' }}>No description</span>}
+                        </p>
+                      </div>
+
+                      {/* Dates — always visible */}
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '3px', flexShrink: 0, minWidth: '140px' }}>
+                        <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                          Created {new Date(project.created_at).toLocaleDateString()}
+                        </span>
+                        {project.updated_at && (
+                          <span style={{ fontSize: '0.68rem', color: 'var(--text-dark)' }}>
+                            Updated {new Date(project.updated_at).toLocaleDateString()}
                           </span>
                         )}
-                      </td>
+                      </div>
+
+                      {/* Hover-reveal admin actions */}
                       {currentUser?.role === 'admin' && (
-                        <td style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
-                          <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
-                            <button 
-                              className="btn btn-secondary"
-                              style={{ padding: '4px 8px', fontSize: '0.75rem' }}
-                              onClick={(e) => handleEditProjectClick(project, e)}
-                            >
-                              Edit
-                            </button>
-                            <button 
-                              className="btn btn-danger"
-                              style={{ padding: '4px 8px', fontSize: '0.75rem', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.2)' }}
-                              onClick={(e) => handleDeleteProject(project.id, e)}
-                            >
-                              Delete
-                            </button>
-                          </div>
-                        </td>
+                        <div className="project-row-actions" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            className="btn btn-secondary"
+                            style={{ height: '28px', padding: '0 10px', fontSize: '0.74rem', gap: '4px' }}
+                            onClick={(e) => handleEditProjectClick(project, e)}
+                            title="Edit project"
+                          >
+                            <Settings size={11} /><span>Edit</span>
+                          </button>
+                          <button
+                            className="btn btn-danger"
+                            style={{ height: '28px', width: '28px', padding: '0', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                            onClick={(e) => handleDeleteProject(project.id, e)}
+                            title="Delete project"
+                          >
+                            <Trash2 size={11} />
+                          </button>
+                        </div>
                       )}
-                    </tr>
-                  ))}
-                  {filteredProjects.length === 0 && (
-                    <tr>
-                      <td colSpan={currentUser?.role === 'admin' ? 6 : 5} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-                        <Folder size={32} style={{ opacity: 0.3, marginBottom: '8px' }} />
-                        <p>No projects found matching the criteria.</p>
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-              </div>
+
+                      {/* Open chevron */}
+                      <ChevronRight size={15} style={{ color: 'var(--text-dark)', flexShrink: 0, transition: 'color 0.15s' }} className="project-row-chevron" />
+                    </div>
+                  );
+                })
+              )}
             </div>
           </>
         )}
@@ -2721,102 +2748,146 @@ export default function App() {
                           {filteredWorkflows.length} workflow{filteredWorkflows.length !== 1 ? 's' : ''}
                         </div>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                          {filteredWorkflows.map((w) => (
-                            <div
-                              key={w.id}
-                              className="project-card glass"
-                              onClick={() => handleSelectWorkflow(w)}
-                              style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: '12px 18px', gap: '16px', cursor: 'pointer' }}
-                            >
-                              {/* Left: status indicator + name/desc */}
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, minWidth: 0 }}>
-                                {/* Active status pill — always visible */}
-                                <div
-                                  onClick={(e) => { e.stopPropagation(); handleToggleActiveWorkflow(w, e); }}
-                                  title={w.active === 1 ? 'Click to deactivate' : 'Click to activate'}
-                                  style={{
-                                    display: 'inline-flex', alignItems: 'center', gap: '5px', flexShrink: 0,
-                                    padding: '4px 10px', fontSize: '0.7rem', fontWeight: 700,
-                                    cursor: 'pointer', border: '1px solid',
-                                    background: w.active === 1 ? 'rgba(16,185,129,0.1)' : 'rgba(100,116,139,0.08)',
-                                    color: w.active === 1 ? 'var(--success)' : 'var(--text-dark)',
-                                    borderColor: w.active === 1 ? 'rgba(16,185,129,0.25)' : 'rgba(100,116,139,0.2)',
-                                  }}
-                                >
-                                  <div style={{ width: '5px', height: '5px', borderRadius: '50%', background: 'currentColor', flexShrink: 0 }} />
-                                  {w.trigger_type === 'timer' ? (w.active === 1 ? 'Running' : 'Stopped') : (w.active === 1 ? 'Active' : 'Inactive')}
-                                </div>
+                          {filteredWorkflows.map((w) => {
+                            const wfLocked = !!w.trigger_config?.isLocked;
+                            return (
+                              <div
+                                key={w.id}
+                                className={`project-card glass${wfLocked ? ' wf-locked-card' : ''}`}
+                                onClick={() => handleSelectWorkflow(w)}
+                                style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: '12px 18px', gap: '16px', cursor: 'pointer', position: 'relative' }}
+                              >
+                                {/* Locked left accent bar */}
+                                {wfLocked && (
+                                  <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '3px', background: 'var(--warning)', borderRadius: '1px 0 0 1px' }} />
+                                )}
 
-                                <div style={{ flex: 1, minWidth: 0 }}>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                    <span style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '280px' }}>{w.name}</span>
-                                    <span className="badge badge-info" style={{ fontSize: '0.62rem', textTransform: 'uppercase', flexShrink: 0 }}>
-                                      {w.trigger_type.replace('_', ' ')}
-                                    </span>
+                                {/* Left: status + name */}
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, minWidth: 0 }}>
+                                  {/* Active status pill */}
+                                  <div
+                                    onClick={(e) => { if (!wfLocked) { e.stopPropagation(); handleToggleActiveWorkflow(w, e); } else e.stopPropagation(); }}
+                                    title={wfLocked ? 'Unlock to change active state' : (w.active === 1 ? 'Click to deactivate' : 'Click to activate')}
+                                    style={{
+                                      display: 'inline-flex', alignItems: 'center', gap: '5px', flexShrink: 0,
+                                      padding: '4px 10px', fontSize: '0.7rem', fontWeight: 700,
+                                      cursor: wfLocked ? 'default' : 'pointer', border: '1px solid',
+                                      opacity: wfLocked ? 0.6 : 1,
+                                      background: w.active === 1 ? 'rgba(16,185,129,0.1)' : 'rgba(100,116,139,0.08)',
+                                      color: w.active === 1 ? 'var(--success)' : 'var(--text-dark)',
+                                      borderColor: w.active === 1 ? 'rgba(16,185,129,0.25)' : 'rgba(100,116,139,0.2)',
+                                    }}
+                                  >
+                                    <div style={{ width: '5px', height: '5px', borderRadius: '50%', background: 'currentColor', flexShrink: 0 }} />
+                                    {w.trigger_type === 'timer' ? (w.active === 1 ? 'Running' : 'Stopped') : (w.active === 1 ? 'Active' : 'Inactive')}
                                   </div>
-                                  <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', margin: '2px 0 0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '480px' }}>
-                                    {w.description || 'No description provided.'}
-                                  </p>
-                                </div>
-                              </div>
 
-                              {/* Right: hover-reveal action buttons */}
-                              <div className="wf-hover-actions" onClick={(e) => e.stopPropagation()}>
-                                <button
-                                  className="btn btn-secondary"
-                                  style={{ height: '30px', padding: '0 11px', fontSize: '0.76rem', gap: '5px' }}
-                                  onClick={(e) => { e.stopPropagation(); handleViewWorkflowHistory(w); }}
-                                  title="Execution history"
-                                >
-                                  <History size={12} /><span>History</span>
-                                </button>
-                                <button
-                                  className="btn btn-secondary"
-                                  style={{ height: '30px', padding: '0 11px', fontSize: '0.76rem', gap: '5px' }}
-                                  onClick={(e) => { e.stopPropagation(); setActiveWorkflow(w); setEditingConfigWf({ ...w }); setPage('workflow_settings'); }}
-                                  title="Workflow settings"
-                                >
-                                  <Settings size={12} /><span>Settings</span>
-                                </button>
-                                {currentUser?.role === 'admin' && (
+                                  <div style={{ flex: 1, minWidth: 0 }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                      <span style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '280px' }}>{w.name}</span>
+                                      <span className="badge badge-info" style={{ fontSize: '0.62rem', textTransform: 'uppercase', flexShrink: 0 }}>
+                                        {w.trigger_type.replace('_', ' ')}
+                                      </span>
+                                      {/* Version — always visible */}
+                                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', flexShrink: 0, padding: '2px 6px', fontSize: '0.6rem', fontWeight: 700, color: 'var(--text-dark)', background: 'rgba(100,116,139,0.08)', border: '1px solid rgba(100,116,139,0.15)' }}>
+                                        v{w.version || 1}
+                                      </span>
+                                      {/* Lock badge — always visible */}
+                                      {wfLocked && (
+                                        <span style={{
+                                          display: 'inline-flex', alignItems: 'center', gap: '3px', flexShrink: 0,
+                                          padding: '2px 7px', fontSize: '0.62rem', fontWeight: 700, textTransform: 'uppercase',
+                                          background: 'rgba(245,158,11,0.12)', color: 'var(--warning)',
+                                          border: '1px solid rgba(245,158,11,0.3)',
+                                        }}>
+                                          <Lock size={9} />Locked
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', margin: '2px 0 0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '480px' }}>
+                                      {w.description || 'No description provided.'}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                {/* Right: hover-reveal action buttons */}
+                                <div className="wf-hover-actions" onClick={(e) => e.stopPropagation()}>
                                   <button
                                     className="btn btn-secondary"
-                                    style={{ height: '30px', width: '30px', padding: '0', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                                    onClick={(e) => { e.stopPropagation(); handleDuplicateWorkflow(w.id, e); }}
-                                    title="Duplicate workflow"
+                                    style={{ height: '30px', padding: '0 11px', fontSize: '0.76rem', gap: '5px' }}
+                                    onClick={(e) => { e.stopPropagation(); handleViewWorkflowHistory(w); }}
+                                    title="Execution history"
                                   >
-                                    <Copy size={12} />
+                                    <History size={12} /><span>History</span>
                                   </button>
-                                )}
-                                {currentUser?.role === 'admin' && (
                                   <button
-                                    className="btn btn-danger"
-                                    style={{ height: '30px', width: '30px', padding: '0', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                                    onClick={(e) => { e.stopPropagation(); handleDeleteWorkflow(w.id, e); }}
-                                    title="Delete workflow"
+                                    className="btn btn-secondary"
+                                    disabled={wfLocked}
+                                    style={{ height: '30px', padding: '0 11px', fontSize: '0.76rem', gap: '5px', opacity: wfLocked ? 0.4 : 1, cursor: wfLocked ? 'not-allowed' : 'pointer' }}
+                                    onClick={(e) => { if (wfLocked) { e.stopPropagation(); return; } e.stopPropagation(); setActiveWorkflow(w); setEditingConfigWf({ ...w }); setPage('workflow_settings'); }}
+                                    title={wfLocked ? 'Unlock workflow to change settings' : 'Workflow settings'}
                                   >
-                                    <Trash2 size={12} />
+                                    <Settings size={12} /><span>Settings</span>
                                   </button>
-                                )}
-                                <button
-                                  className="btn btn-secondary"
-                                  style={{ height: '30px', padding: '0 13px', fontSize: '0.76rem', gap: '5px' }}
-                                  onClick={(e) => { e.stopPropagation(); handleSelectWorkflow(w); }}
-                                  title="Open canvas editor"
-                                >
-                                  <ExternalLink size={12} /><span>Open</span>
-                                </button>
-                                <button
-                                  className="btn btn-primary"
-                                  style={{ height: '30px', padding: '0 14px', fontSize: '0.76rem', gap: '5px' }}
-                                  onClick={(e) => handleRunWorkflowDirect(w, e)}
-                                  title="Run this workflow now"
-                                >
-                                  <Play size={12} /><span>Run</span>
-                                </button>
+                                  {currentUser?.role === 'admin' && (
+                                    <button
+                                      className="btn btn-secondary"
+                                      disabled={wfLocked}
+                                      style={{ height: '30px', width: '30px', padding: '0', display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: wfLocked ? 0.4 : 1, cursor: wfLocked ? 'not-allowed' : 'pointer' }}
+                                      onClick={(e) => { if (wfLocked) { e.stopPropagation(); return; } e.stopPropagation(); handleDuplicateWorkflow(w.id, e); }}
+                                      title={wfLocked ? 'Unlock to duplicate' : 'Duplicate workflow'}
+                                    >
+                                      <Copy size={12} />
+                                    </button>
+                                  )}
+                                  {currentUser?.role === 'admin' && (
+                                    <button
+                                      className="btn btn-danger"
+                                      disabled={wfLocked}
+                                      style={{ height: '30px', width: '30px', padding: '0', display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: wfLocked ? 0.4 : 1, cursor: wfLocked ? 'not-allowed' : 'pointer' }}
+                                      onClick={(e) => { if (wfLocked) { e.stopPropagation(); return; } e.stopPropagation(); handleDeleteWorkflow(w.id, e); }}
+                                      title={wfLocked ? 'Unlock to delete' : 'Delete workflow'}
+                                    >
+                                      <Trash2 size={12} />
+                                    </button>
+                                  )}
+                                  <button
+                                    className="btn btn-secondary"
+                                    style={{ height: '30px', padding: '0 13px', fontSize: '0.76rem', gap: '5px' }}
+                                    onClick={(e) => { e.stopPropagation(); handleSelectWorkflow(w); }}
+                                    title={wfLocked ? 'Open canvas (read-only)' : 'Open canvas editor'}
+                                  >
+                                    {wfLocked ? <Eye size={12} /> : <ExternalLink size={12} />}
+                                    <span>{wfLocked ? 'View' : 'Open'}</span>
+                                  </button>
+                                  {/* Lock / Unlock toggle */}
+                                  <button
+                                    className={`btn ${wfLocked ? 'btn-secondary' : 'btn-secondary'}`}
+                                    style={{
+                                      height: '30px', padding: '0 11px', fontSize: '0.76rem', gap: '5px',
+                                      borderColor: wfLocked ? 'rgba(245,158,11,0.4)' : undefined,
+                                      color: wfLocked ? 'var(--warning)' : undefined,
+                                      background: wfLocked ? 'rgba(245,158,11,0.08)' : undefined,
+                                    }}
+                                    onClick={(e) => handleToggleWorkflowLock(w, e)}
+                                    title={wfLocked ? 'Unlock workflow' : 'Lock workflow'}
+                                  >
+                                    {wfLocked ? <Unlock size={12} /> : <Lock size={12} />}
+                                    <span>{wfLocked ? 'Unlock' : 'Lock'}</span>
+                                  </button>
+                                  <button
+                                    className="btn btn-primary"
+                                    disabled={wfLocked}
+                                    style={{ height: '30px', padding: '0 14px', fontSize: '0.76rem', gap: '5px', opacity: wfLocked ? 0.4 : 1, cursor: wfLocked ? 'not-allowed' : 'pointer' }}
+                                    onClick={(e) => { if (wfLocked) { e.stopPropagation(); return; } handleRunWorkflowDirect(w, e); }}
+                                    title={wfLocked ? 'Unlock to run' : 'Run workflow now'}
+                                  >
+                                    <Play size={12} /><span>Run</span>
+                                  </button>
+                                </div>
                               </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       </>
                     );
@@ -2829,123 +2900,162 @@ export default function App() {
                         {filteredWorkflows.length} workflow{filteredWorkflows.length !== 1 ? 's' : ''}
                       </div>
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '16px' }}>
-                        {filteredWorkflows.map((w) => (
-                          <div
-                            key={w.id}
-                            className="project-card glass"
-                            onClick={() => handleSelectWorkflow(w)}
-                            style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: '0', padding: '0', overflow: 'hidden' }}
-                          >
-                            {/* Header stripe */}
-                            <div style={{
-                              height: '4px', flexShrink: 0,
-                              background: w.active === 1
-                                ? 'linear-gradient(90deg, var(--success), var(--info))'
-                                : 'linear-gradient(90deg, var(--text-dark), var(--bg-tertiary))',
-                            }} />
-
-                            {/* Card body */}
-                            <div style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '10px', flex: 1 }}>
-                              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px' }}>
-                                <div style={{ flex: 1, minWidth: 0 }}>
-                                  <div style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-main)', lineHeight: 1.3, marginBottom: '4px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                    {w.name}
-                                  </div>
-                                  <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.45, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                                    {w.description || 'No description provided.'}
-                                  </p>
-                                </div>
-                                {/* Status badge — always visible */}
-                                <div
-                                  onClick={(e) => { e.stopPropagation(); handleToggleActiveWorkflow(w, e); }}
-                                  title={w.active === 1 ? 'Click to deactivate' : 'Click to activate'}
-                                  style={{
-                                    display: 'inline-flex', alignItems: 'center', gap: '4px',
-                                    padding: '3px 9px', fontSize: '0.68rem', fontWeight: 700, flexShrink: 0, cursor: 'pointer',
-                                    background: w.active === 1 ? 'rgba(16,185,129,0.12)' : 'rgba(100,116,139,0.12)',
-                                    color: w.active === 1 ? 'var(--success)' : 'var(--text-dark)',
-                                    border: `1px solid ${w.active === 1 ? 'rgba(16,185,129,0.3)' : 'rgba(100,116,139,0.2)'}`,
-                                  }}
-                                >
-                                  <div style={{ width: '5px', height: '5px', borderRadius: '50%', background: 'currentColor' }} />
-                                  {w.trigger_type === 'timer' ? (w.active === 1 ? 'Running' : 'Stopped') : (w.active === 1 ? 'Active' : 'Inactive')}
-                                </div>
-                              </div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                <span style={{
-                                  display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '2px 8px', fontSize: '0.68rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em',
-                                  background: 'rgba(99,102,241,0.1)', color: 'var(--accent-light)', border: '1px solid rgba(99,102,241,0.2)'
-                                }}>
-                                  <Zap size={10} />{w.trigger_type.replace('_', ' ')}
-                                </span>
-                                <span style={{ fontSize: '0.7rem', color: 'var(--text-dark)' }}>
-                                  Updated {w.updated_at ? new Date(w.updated_at).toLocaleDateString() : '—'}
-                                </span>
-                              </div>
-                            </div>
-
-                            {/* Card footer — collapses when not hovered */}
+                        {filteredWorkflows.map((w) => {
+                          const wfLocked = !!w.trigger_config?.isLocked;
+                          return (
                             <div
-                              className="wf-card-footer"
-                              onClick={(e) => e.stopPropagation()}
+                              key={w.id}
+                              className={`project-card glass${wfLocked ? ' wf-locked-card' : ''}`}
+                              onClick={() => handleSelectWorkflow(w)}
+                              style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: '0', padding: '0', overflow: 'hidden' }}
                             >
-                              <div className="wf-card-footer-inner">
-                                <button
-                                  className="btn btn-primary"
-                                  style={{ height: '26px', padding: '0 11px', fontSize: '0.72rem', gap: '4px', flexShrink: 0 }}
-                                  onClick={(e) => { e.stopPropagation(); handleRunWorkflowDirect(w, e); }}
-                                  title="Run workflow now"
-                                >
-                                  <Play size={11} /><span>Run</span>
-                                </button>
-                                <button
-                                  className="btn btn-secondary"
-                                  style={{ height: '26px', padding: '0 10px', fontSize: '0.72rem', gap: '4px', flexShrink: 0 }}
-                                  onClick={(e) => { e.stopPropagation(); handleSelectWorkflow(w); }}
-                                  title="Open canvas editor"
-                                >
-                                  <ExternalLink size={11} /><span>Open</span>
-                                </button>
-                                <button
-                                  className="btn btn-secondary"
-                                  style={{ height: '26px', width: '26px', padding: '0', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
-                                  onClick={(e) => { e.stopPropagation(); handleViewWorkflowHistory(w); }}
-                                  title="Execution history"
-                                >
-                                  <History size={11} />
-                                </button>
-                                <button
-                                  className="btn btn-secondary"
-                                  style={{ height: '26px', width: '26px', padding: '0', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
-                                  onClick={(e) => { e.stopPropagation(); setActiveWorkflow(w); setEditingConfigWf({ ...w }); setPage('workflow_settings'); }}
-                                  title="Workflow settings"
-                                >
-                                  <Settings size={11} />
-                                </button>
-                                {currentUser?.role === 'admin' && (
+                              {/* Header stripe — amber when locked */}
+                              <div style={{
+                                height: '4px', flexShrink: 0,
+                                background: wfLocked
+                                  ? 'linear-gradient(90deg, var(--warning), #fbbf24)'
+                                  : w.active === 1
+                                    ? 'linear-gradient(90deg, var(--success), var(--info))'
+                                    : 'linear-gradient(90deg, var(--text-dark), var(--bg-tertiary))',
+                              }} />
+
+                              {/* Card body */}
+                              <div style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '10px', flex: 1 }}>
+                                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px' }}>
+                                  <div style={{ flex: 1, minWidth: 0 }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px', flexWrap: 'wrap' }}>
+                                      <div style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-main)', lineHeight: 1.3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '180px' }}>
+                                        {w.name}
+                                      </div>
+                                      {/* Lock badge — always visible on card */}
+                                      {wfLocked && (
+                                        <span style={{
+                                          display: 'inline-flex', alignItems: 'center', gap: '3px', flexShrink: 0,
+                                          padding: '2px 7px', fontSize: '0.62rem', fontWeight: 700, textTransform: 'uppercase',
+                                          background: 'rgba(245,158,11,0.12)', color: 'var(--warning)',
+                                          border: '1px solid rgba(245,158,11,0.3)',
+                                        }}>
+                                          <Lock size={9} />Locked
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.45, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                                      {w.description || 'No description provided.'}
+                                    </p>
+                                  </div>
+                                  {/* Status badge */}
+                                  <div
+                                    onClick={(e) => { if (wfLocked) { e.stopPropagation(); return; } e.stopPropagation(); handleToggleActiveWorkflow(w, e); }}
+                                    title={wfLocked ? 'Unlock to change active state' : (w.active === 1 ? 'Click to deactivate' : 'Click to activate')}
+                                    style={{
+                                      display: 'inline-flex', alignItems: 'center', gap: '4px',
+                                      padding: '3px 9px', fontSize: '0.68rem', fontWeight: 700, flexShrink: 0,
+                                      cursor: wfLocked ? 'default' : 'pointer', opacity: wfLocked ? 0.6 : 1,
+                                      background: w.active === 1 ? 'rgba(16,185,129,0.12)' : 'rgba(100,116,139,0.12)',
+                                      color: w.active === 1 ? 'var(--success)' : 'var(--text-dark)',
+                                      border: `1px solid ${w.active === 1 ? 'rgba(16,185,129,0.3)' : 'rgba(100,116,139,0.2)'}`,
+                                    }}
+                                  >
+                                    <div style={{ width: '5px', height: '5px', borderRadius: '50%', background: 'currentColor' }} />
+                                    {w.trigger_type === 'timer' ? (w.active === 1 ? 'Running' : 'Stopped') : (w.active === 1 ? 'Active' : 'Inactive')}
+                                  </div>
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                  <span style={{
+                                    display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '2px 8px', fontSize: '0.68rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em',
+                                    background: 'rgba(99,102,241,0.1)', color: 'var(--accent-light)', border: '1px solid rgba(99,102,241,0.2)'
+                                  }}>
+                                    <Zap size={10} />{w.trigger_type.replace('_', ' ')}
+                                  </span>
+                                  {/* Version badge */}
+                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '2px 7px', fontSize: '0.62rem', fontWeight: 700, color: 'var(--text-dark)', background: 'rgba(100,116,139,0.08)', border: '1px solid rgba(100,116,139,0.15)', flexShrink: 0 }}>
+                                    v{w.version || 1}
+                                  </span>
+                                  <span style={{ fontSize: '0.7rem', color: 'var(--text-dark)' }}>
+                                    Updated {w.updated_at ? new Date(w.updated_at).toLocaleDateString() : '—'}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* Card footer — collapses when not hovered */}
+                              <div className="wf-card-footer" onClick={(e) => e.stopPropagation()}>
+                                <div className="wf-card-footer-inner">
+                                  <button
+                                    className="btn btn-primary"
+                                    disabled={wfLocked}
+                                    style={{ height: '26px', padding: '0 11px', fontSize: '0.72rem', gap: '4px', flexShrink: 0, opacity: wfLocked ? 0.4 : 1, cursor: wfLocked ? 'not-allowed' : 'pointer' }}
+                                    onClick={(e) => { if (wfLocked) { e.stopPropagation(); return; } e.stopPropagation(); handleRunWorkflowDirect(w, e); }}
+                                    title={wfLocked ? 'Unlock to run' : 'Run workflow now'}
+                                  >
+                                    <Play size={11} /><span>Run</span>
+                                  </button>
+                                  <button
+                                    className="btn btn-secondary"
+                                    style={{ height: '26px', padding: '0 10px', fontSize: '0.72rem', gap: '4px', flexShrink: 0 }}
+                                    onClick={(e) => { e.stopPropagation(); handleSelectWorkflow(w); }}
+                                    title={wfLocked ? 'View canvas (read-only)' : 'Open canvas editor'}
+                                  >
+                                    {wfLocked ? <Eye size={11} /> : <ExternalLink size={11} />}
+                                    <span>{wfLocked ? 'View' : 'Open'}</span>
+                                  </button>
                                   <button
                                     className="btn btn-secondary"
                                     style={{ height: '26px', width: '26px', padding: '0', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
-                                    onClick={(e) => { e.stopPropagation(); handleDuplicateWorkflow(w.id, e); }}
-                                    title="Duplicate workflow"
+                                    onClick={(e) => { e.stopPropagation(); handleViewWorkflowHistory(w); }}
+                                    title="Execution history"
                                   >
-                                    <Copy size={11} />
+                                    <History size={11} />
                                   </button>
-                                )}
-                                {currentUser?.role === 'admin' && (
                                   <button
-                                    className="btn btn-danger"
-                                    style={{ height: '26px', width: '26px', padding: '0', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginLeft: 'auto' }}
-                                    onClick={(e) => { e.stopPropagation(); handleDeleteWorkflow(w.id, e); }}
-                                    title="Delete workflow"
+                                    className="btn btn-secondary"
+                                    disabled={wfLocked}
+                                    style={{ height: '26px', width: '26px', padding: '0', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, opacity: wfLocked ? 0.4 : 1, cursor: wfLocked ? 'not-allowed' : 'pointer' }}
+                                    onClick={(e) => { if (wfLocked) { e.stopPropagation(); return; } e.stopPropagation(); setActiveWorkflow(w); setEditingConfigWf({ ...w }); setPage('workflow_settings'); }}
+                                    title={wfLocked ? 'Unlock to edit settings' : 'Workflow settings'}
                                   >
-                                    <Trash2 size={11} />
+                                    <Settings size={11} />
                                   </button>
-                                )}
+                                  {/* Lock / Unlock toggle */}
+                                  <button
+                                    className="btn btn-secondary"
+                                    style={{
+                                      height: '26px', width: '26px', padding: '0', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+                                      borderColor: wfLocked ? 'rgba(245,158,11,0.4)' : undefined,
+                                      color: wfLocked ? 'var(--warning)' : undefined,
+                                      background: wfLocked ? 'rgba(245,158,11,0.1)' : undefined,
+                                    }}
+                                    onClick={(e) => handleToggleWorkflowLock(w, e)}
+                                    title={wfLocked ? 'Unlock workflow' : 'Lock workflow'}
+                                  >
+                                    {wfLocked ? <Unlock size={11} /> : <Lock size={11} />}
+                                  </button>
+                                  {currentUser?.role === 'admin' && (
+                                    <button
+                                      className="btn btn-secondary"
+                                      disabled={wfLocked}
+                                      style={{ height: '26px', width: '26px', padding: '0', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, opacity: wfLocked ? 0.4 : 1, cursor: wfLocked ? 'not-allowed' : 'pointer' }}
+                                      onClick={(e) => { if (wfLocked) { e.stopPropagation(); return; } e.stopPropagation(); handleDuplicateWorkflow(w.id, e); }}
+                                      title={wfLocked ? 'Unlock to duplicate' : 'Duplicate workflow'}
+                                    >
+                                      <Copy size={11} />
+                                    </button>
+                                  )}
+                                  {currentUser?.role === 'admin' && (
+                                    <button
+                                      className="btn btn-danger"
+                                      disabled={wfLocked}
+                                      style={{ height: '26px', width: '26px', padding: '0', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, opacity: wfLocked ? 0.4 : 1, cursor: wfLocked ? 'not-allowed' : 'pointer', marginLeft: 'auto' }}
+                                      onClick={(e) => { if (wfLocked) { e.stopPropagation(); return; } e.stopPropagation(); handleDeleteWorkflow(w.id, e); }}
+                                      title={wfLocked ? 'Unlock to delete' : 'Delete workflow'}
+                                    >
+                                      <Trash2 size={11} />
+                                    </button>
+                                  )}
+                                </div>
                               </div>
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </>
                   );
@@ -3000,14 +3110,15 @@ export default function App() {
                   ].map(({ type, icon, label, color, desc }) => (
                     <button
                       key={type}
-                      className="editor-palette-chip"
-                      draggable
-                      onDragStart={(e) => onDragStart(e, type)}
-                      onClick={() => addNodeToCanvas(type)}
+                      className={`editor-palette-chip${isLocked ? ' editor-palette-chip--locked' : ''}`}
+                      draggable={!isLocked}
+                      disabled={isLocked}
+                      onDragStart={isLocked ? undefined : (e) => onDragStart(e, type)}
+                      onClick={isLocked ? undefined : () => addNodeToCanvas(type)}
                     >
-                      <span style={{ color, display: 'flex', alignItems: 'center' }}>{icon}</span>
+                      <span style={{ color: isLocked ? 'var(--text-dark)' : color, display: 'flex', alignItems: 'center' }}>{icon}</span>
                       <span>{label}</span>
-                      <span className="editor-palette-chip-tooltip">{desc}</span>
+                      {!isLocked && <span className="editor-palette-chip-tooltip">{desc}</span>}
                     </button>
                   ))}
                 </div>
@@ -3043,7 +3154,34 @@ export default function App() {
 
                 <button
                   className={`editor-topbar-btn${isLocked ? ' editor-topbar-btn--warning' : ''}`}
-                  onClick={() => { setIsLocked(!isLocked); setIsDirty(true); }}
+                  onClick={async () => {
+                    const next = !isLocked;
+                    setIsLocked(next);
+                    // Auto-persist lock state to the workflow immediately
+                    if (activeWorkflow) {
+                      try {
+                        const updatedConfig = { ...(activeWorkflow.trigger_config || {}), isLocked: next };
+                        await axios.put(`/api/workflows/${activeWorkflow.id}`, {
+                          name: activeWorkflow.name,
+                          description: activeWorkflow.description,
+                          trigger_type: activeWorkflow.trigger_type,
+                          trigger_config: updatedConfig,
+                          input_schema: activeWorkflow.input_schema,
+                          result_schema: activeWorkflow.result_schema,
+                          alias: activeWorkflow.alias,
+                          auth_token: activeWorkflow.auth_token,
+                          nodes,
+                          edges,
+                          createNewVersion: false
+                        });
+                        setActiveWorkflow((prev: any) => ({ ...prev, trigger_config: updatedConfig }));
+                        showToast(next ? 'Canvas locked' : 'Canvas unlocked', 'info');
+                      } catch {
+                        // fallback: mark dirty so user can save manually
+                        setIsDirty(true);
+                      }
+                    }
+                  }}
                   title={isLocked ? 'Unlock canvas' : 'Lock canvas'}
                 >
                   {isLocked ? <Lock size={14} /> : <Unlock size={14} />}

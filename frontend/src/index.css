@@ -1376,6 +1376,13 @@ button, input, select, textarea {
   transform: scale(0.96);
 }
 
+/* Locked state — palette disabled */
+.editor-palette-chip--locked {
+  opacity: 0.4;
+  cursor: not-allowed !important;
+  pointer-events: none;
+}
+
 /* ── Palette scroll buttons ─────────────────────────────────────────── */
 .palette-scroll-btn {
   display: flex;
@@ -1883,6 +1890,99 @@ button, input, select, textarea {
 
 .light-theme .wf-card-footer {
   background: rgba(15,23,42,0.03);
+}
+
+/* ── Project row cards ───────────────────────────────────────────────── */
+.project-row-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  cursor: pointer;
+  transition: background var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
+  position: relative;
+}
+
+.project-row-card:first-child {
+  border-radius: 8px 8px 0 0;
+}
+
+.project-row-card:last-child {
+  border-radius: 0 0 8px 8px;
+}
+
+.project-row-card:only-child {
+  border-radius: 8px;
+}
+
+.project-row-card + .project-row-card {
+  border-top-color: transparent;
+  margin-top: -1px;
+}
+
+.project-row-card:hover {
+  background: var(--bg-tertiary);
+  border-color: var(--border-hover);
+  box-shadow: 0 2px 12px rgba(0,0,0,0.15);
+  z-index: 1;
+}
+
+.project-row-card:hover .project-row-chevron {
+  color: var(--accent-light) !important;
+}
+
+/* Hover-reveal admin actions */
+.project-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  opacity: 0;
+  transform: translateX(4px);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  pointer-events: none;
+}
+
+.project-row-card:hover .project-row-actions,
+.project-row-actions:focus-within {
+  opacity: 1;
+  transform: translateX(0);
+  pointer-events: auto;
+}
+
+/* Light theme */
+.light-theme .project-row-card {
+  background: #ffffff;
+}
+
+.light-theme .project-row-card:hover {
+  background: #f8fafc;
+  border-color: rgba(79,70,229,0.3);
+  box-shadow: 0 2px 8px rgba(15,23,42,0.06);
+}
+
+/* ── Locked workflow card styling ───────────────────────────────────── */
+.wf-locked-card {
+  border-color: rgba(245, 158, 11, 0.25) !important;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 18px,
+    rgba(245, 158, 11, 0.025) 18px,
+    rgba(245, 158, 11, 0.025) 19px
+  ) !important;
+}
+
+.light-theme .wf-locked-card {
+  border-color: rgba(217, 119, 6, 0.3) !important;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 18px,
+    rgba(217, 119, 6, 0.04) 18px,
+    rgba(217, 119, 6, 0.04) 19px
+  ) !important;
 }
 
 /* ── Workflow card hover-reveal actions ─────────────────────────────── */

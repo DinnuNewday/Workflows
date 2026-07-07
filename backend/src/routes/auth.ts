@@ -23,7 +23,7 @@ router.post('/login', async (req, res) => {
 
     const db = getDb();
     const user = await db.get(
-      'SELECT id, username, password_hash, role, sso_token, display_name, theme, active FROM users WHERE username = ?',
+      'SELECT id, username, password_hash, role, sso_token, display_name, theme, active, preferences FROM users WHERE username = ?',
       [username]
     );
 
@@ -46,7 +46,8 @@ router.post('/login', async (req, res) => {
         sso_token: user.sso_token,
         display_name: user.display_name || user.username,
         theme: user.theme || 'dark',
-        active: user.active !== 0
+        active: user.active !== 0,
+        preferences: user.preferences ? JSON.parse(user.preferences) : {}
       }
     });
   } catch (error: any) {
@@ -62,7 +63,7 @@ router.get('/profile', async (req, res) => {
 
     const db = getDb();
     const user = await db.get(
-      'SELECT id, username, role, sso_token, display_name, theme, active, created_at FROM users WHERE id = ?',
+      'SELECT id, username, role, sso_token, display_name, theme, active, preferences, created_at FROM users WHERE id = ?',
       [userId]
     );
     if (!user) return res.status(404).json({ error: 'User not found' });
@@ -75,6 +76,7 @@ router.get('/profile', async (req, res) => {
       display_name: user.display_name || user.username,
       theme: user.theme || 'dark',
       active: user.active !== 0,
+      preferences: user.preferences ? JSON.parse(user.preferences) : {},
       created_at: user.created_at
     });
   } catch (error: any) {
@@ -85,12 +87,12 @@ router.get('/profile', async (req, res) => {
 // ─── PUT /api/auth/profile ───────────────────────────────────────────────────
 router.put('/profile', async (req, res) => {
   try {
-    const { userId, display_name, theme, current_password, new_password } = req.body;
+    const { userId, display_name, theme, current_password, new_password, preferences } = req.body;
     if (!userId) return res.status(400).json({ error: 'userId required' });
 
     const db = getDb();
     const user = await db.get(
-      'SELECT id, username, password_hash FROM users WHERE id = ?',
+      'SELECT id, username, password_hash, preferences FROM users WHERE id = ?',
       [userId]
     );
     if (!user) return res.status(404).json({ error: 'User not found' });
@@ -111,13 +113,23 @@ router.put('/profile', async (req, res) => {
 
     const newDisplayName = display_name !== undefined ? display_name : user.username;
     const newTheme = theme ?? 'dark';
+
+    // Merge incoming preferences with existing ones (shallow merge)
+    let mergedPreferences: Record<string, any> = {};
+    if (user.preferences) {
+      try { mergedPreferences = JSON.parse(user.preferences); } catch {}
+    }
+    if (preferences && typeof preferences === 'object') {
+      mergedPreferences = { ...mergedPreferences, ...preferences };
+    }
+
     await db.run(
-      'UPDATE users SET display_name = ?, theme = ? WHERE id = ?',
-      [newDisplayName, newTheme, userId]
+      'UPDATE users SET display_name = ?, theme = ?, preferences = ? WHERE id = ?',
+      [newDisplayName, newTheme, JSON.stringify(mergedPreferences), userId]
     );
 
     const updated = await db.get(
-      'SELECT id, username, role, sso_token, display_name, theme, active, created_at FROM users WHERE id = ?',
+      'SELECT id, username, role, sso_token, display_name, theme, active, preferences, created_at FROM users WHERE id = ?',
       [userId]
     );
 
@@ -129,6 +141,7 @@ router.put('/profile', async (req, res) => {
       display_name: updated.display_name || updated.username,
       theme: updated.theme || 'dark',
       active: updated.active !== 0,
+      preferences: updated.preferences ? JSON.parse(updated.preferences) : {},
       created_at: updated.created_at
     });
   } catch (error: any) {
