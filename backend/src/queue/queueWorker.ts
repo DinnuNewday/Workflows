@@ -22,7 +22,7 @@ function sanitizeIdentifier(name: string): string {
 export async function triggerWorkflow(
   workflowId: string, 
   triggerData: any,
-  options?: { workflowVersion?: number; runVersion?: number; correlationId?: string; allowInactive?: boolean; userSsoToken?: string }
+  options?: { workflowVersion?: number; runVersion?: number; correlationId?: string; allowInactive?: boolean; userSsoToken?: string; triggeredBy?: string }
 ): Promise<string> {
   const db = getDb();
   const runId = uuidv4();
@@ -61,8 +61,8 @@ export async function triggerWorkflow(
 
   // Create workflow run entry
   await db.run(
-    `INSERT INTO workflow_runs (id, workflow_id, status, trigger_data, workflow_version, run_version, correlation_id, variables, started_at) 
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+    `INSERT INTO workflow_runs (id, workflow_id, status, trigger_data, workflow_version, run_version, correlation_id, variables, triggered_by, started_at) 
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
     [
       runId, 
       workflowId, 
@@ -71,7 +71,8 @@ export async function triggerWorkflow(
       workflowVersion,
       runVersion,
       correlationId,
-      JSON.stringify(variables)
+      JSON.stringify(variables),
+      options?.triggeredBy || null
     ]
   );
 

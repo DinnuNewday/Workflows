@@ -316,22 +316,25 @@ router.delete('/:runId', async (req, res) => {
         // Insert audit snapshot BEFORE deleting
         const auditId = (0, uuid_1.v4)();
         const reason = req.body?.reason || 'User deleted from UI';
+        const deletedBy = req.headers['x-username'] || 'unknown';
         await db.run(`INSERT INTO deleted_runs_audit
          (id, original_run_id, workflow_id, workflow_name, project_name,
-          original_status, trigger_data, step_count,
-          original_started_at, original_completed_at, deleted_reason)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
+          original_status, trigger_data, step_count, triggered_by,
+          original_started_at, original_completed_at, deleted_reason, deleted_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
             auditId,
             run.id,
             run.workflow_id,
             run.workflow_name,
             run.project_name,
             run.status,
-            run.trigger_data, // already raw JSON string from DB
+            run.trigger_data,
             stepCountRow?.cnt || 0,
+            run.triggered_by || null,
             run.started_at,
             run.completed_at,
-            reason
+            reason,
+            deletedBy
         ]);
         // Cascade-delete: node_executions first, then the run itself
         await db.run('DELETE FROM node_executions WHERE run_id = ?', [req.params.runId]);
@@ -381,11 +384,13 @@ router.post('/:runId/rerun', async (req, res) => {
         }
         const authHeader = req.headers.authorization;
         const userSsoToken = authHeader ? authHeader.replace(/^Bearer\s+/i, '') : null;
+        const triggeredBy = req.headers['x-username'] || 'rerun';
         const newRunId = await (0, queueWorker_1.triggerWorkflow)(run.workflow_id, mergedPayload, {
             workflowVersion: workflow.version,
             runVersion: nextRunVersion,
             correlationId: correlationId,
-            userSsoToken: userSsoToken || undefined
+            userSsoToken: userSsoToken || undefined,
+            triggeredBy
         });
         res.status(201).json({
             message: 'Re-run started with the current active workflow definition.',
@@ -407,6 +412,7 @@ router.post('/bulk-delete', async (req, res) => {
         }
         const db = (0, db_1.getDb)();
         const reason = req.body?.reason || 'Bulk deleted from UI';
+        const deletedBy = req.headers['x-username'] || 'unknown';
         for (const runId of runIds) {
             const run = await db.get(`SELECT r.*, w.name as workflow_name, p.name as project_name
          FROM workflow_runs r
@@ -419,9 +425,9 @@ router.post('/bulk-delete', async (req, res) => {
             // Audit snapshot
             await db.run(`INSERT INTO deleted_runs_audit
            (id, original_run_id, workflow_id, workflow_name, project_name,
-            original_status, trigger_data, step_count,
-            original_started_at, original_completed_at, deleted_reason)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
+            original_status, trigger_data, step_count, triggered_by,
+            original_started_at, original_completed_at, deleted_reason, deleted_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
                 (0, uuid_1.v4)(),
                 run.id,
                 run.workflow_id,
@@ -430,9 +436,11 @@ router.post('/bulk-delete', async (req, res) => {
                 run.status,
                 run.trigger_data,
                 stepCountRow?.cnt || 0,
+                run.triggered_by || null,
                 run.started_at,
                 run.completed_at,
-                reason
+                reason,
+                deletedBy
             ]);
             await db.run('DELETE FROM node_executions WHERE run_id = ?', [runId]);
             await db.run('DELETE FROM workflow_runs WHERE id = ?', [runId]);

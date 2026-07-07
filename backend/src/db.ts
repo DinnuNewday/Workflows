@@ -331,10 +331,21 @@ export async function initDb(): Promise<DbClient> {
       original_status VARCHAR(50),
       trigger_data TEXT,
       step_count INT DEFAULT 0,
+      triggered_by VARCHAR(255),
       original_started_at DATETIME NULL,
       original_completed_at DATETIME NULL,
       deleted_at DATETIME DEFAULT GETDATE(),
-      deleted_reason TEXT
+      deleted_reason TEXT,
+      deleted_by VARCHAR(255)
+    );
+
+    CREATE TABLE IF NOT EXISTS audit_log (
+      id VARCHAR(255) PRIMARY KEY,
+      action VARCHAR(100) NOT NULL,
+      actor VARCHAR(255) NOT NULL,
+      target VARCHAR(255),
+      details TEXT,
+      created_at DATETIME DEFAULT GETDATE()
     );
 
     CREATE TABLE IF NOT EXISTS processed_leads (
@@ -387,6 +398,19 @@ export async function initDb(): Promise<DbClient> {
   await runMigration('ALTER TABLE workflow_runs ADD run_version INT DEFAULT 1;');
   await runMigration('ALTER TABLE workflow_runs ADD correlation_id VARCHAR(255);');
   await runMigration('ALTER TABLE workflow_runs ADD variables TEXT;');
+  await runMigration('ALTER TABLE workflow_runs ADD triggered_by VARCHAR(255);');
+
+  await runMigration('ALTER TABLE deleted_runs_audit ADD triggered_by VARCHAR(255);');
+  await runMigration('ALTER TABLE deleted_runs_audit ADD deleted_by VARCHAR(255);');
+
+  await runMigration(`CREATE TABLE IF NOT EXISTS audit_log (
+    id VARCHAR(255) PRIMARY KEY,
+    action VARCHAR(100) NOT NULL,
+    actor VARCHAR(255) NOT NULL,
+    target VARCHAR(255),
+    details TEXT,
+    created_at DATETIME DEFAULT GETDATE()
+  );`);
 
   await runMigration("ALTER TABLE users ADD display_name VARCHAR(255);");
   await runMigration("ALTER TABLE users ADD theme VARCHAR(20) DEFAULT 'dark';")

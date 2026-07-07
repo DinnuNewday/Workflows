@@ -177,6 +177,12 @@ router.post('/users', requireAdmin, async (req, res) => {
       [id, username.toLowerCase(), password, role || 'user', sso_token || null, display_name || username, 'dark', 1]
     );
 
+    const actor = (req.headers['x-username'] as string) || 'admin';
+    await db.run(
+      `INSERT INTO audit_log (id, action, actor, target, details, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+      [uuidv4(), 'create_user', actor, username.toLowerCase(), JSON.stringify({ role: role || 'user' })]
+    );
+
     res.status(201).json({ id, username: username.toLowerCase(), role: role || 'user', active: true });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -197,6 +203,13 @@ router.put('/users/:id/status', requireAdmin, async (req, res) => {
     if (!user) return res.status(404).json({ error: 'User not found' });
 
     await db.run('UPDATE users SET active = ? WHERE id = ?', [active ? 1 : 0, id]);
+
+    const actor = (req.headers['x-username'] as string) || 'admin';
+    await db.run(
+      `INSERT INTO audit_log (id, action, actor, target, details, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+      [uuidv4(), active ? 'activate_user' : 'deactivate_user', actor, user.username, null]
+    );
+
     res.json({ id, username: user.username, active: !!active });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -217,7 +230,28 @@ router.put('/users/:id/reset-password', requireAdmin, async (req, res) => {
     if (!user) return res.status(404).json({ error: 'User not found' });
 
     await db.run('UPDATE users SET password_hash = ? WHERE id = ?', [new_password, id]);
+
+    const actor = (req.headers['x-username'] as string) || 'admin';
+    await db.run(
+      `INSERT INTO audit_log (id, action, actor, target, details, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+      [uuidv4(), 'reset_password', actor, user.username, null]
+    );
+
     res.json({ id, username: user.username, message: 'Password reset successfully' });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ─── ADMIN: GET /api/auth/audit-log — list admin actions ─────────────────────
+router.get('/audit-log', requireAdmin, async (req, res) => {
+  try {
+    const db = getDb();
+    const logs = await db.all(
+      'SELECT * FROM audit_log ORDER BY created_at DESC',
+      []
+    );
+    res.json(logs);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }

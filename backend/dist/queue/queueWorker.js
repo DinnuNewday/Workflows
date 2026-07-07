@@ -55,8 +55,8 @@ async function triggerWorkflow(workflowId, triggerData, options) {
         variables._userSsoToken = options.userSsoToken;
     }
     // Create workflow run entry
-    await db.run(`INSERT INTO workflow_runs (id, workflow_id, status, trigger_data, workflow_version, run_version, correlation_id, variables, started_at) 
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`, [
+    await db.run(`INSERT INTO workflow_runs (id, workflow_id, status, trigger_data, workflow_version, run_version, correlation_id, variables, triggered_by, started_at) 
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`, [
         runId,
         workflowId,
         'running',
@@ -64,7 +64,8 @@ async function triggerWorkflow(workflowId, triggerData, options) {
         workflowVersion,
         runVersion,
         correlationId,
-        JSON.stringify(variables)
+        JSON.stringify(variables),
+        options?.triggeredBy || null
     ]);
     const nodes = JSON.parse(workflow.nodes);
     const edges = JSON.parse(workflow.edges);

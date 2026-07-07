@@ -246,9 +246,11 @@ router.post('/:id/trigger', async (req, res) => {
     const payload = req.body || {};
     const authHeader = req.headers.authorization;
     const userSsoToken = authHeader ? authHeader.replace(/^Bearer\s+/i, '') : null;
+    const triggeredBy = (req.headers['x-username'] as string) || 'manual';
     const runId = await triggerWorkflow(req.params.id, payload, { 
       allowInactive: true,
-      userSsoToken: userSsoToken || undefined
+      userSsoToken: userSsoToken || undefined,
+      triggeredBy
     });
     res.json({ message: 'Workflow triggered successfully', runId });
   } catch (error: any) {
@@ -287,7 +289,8 @@ router.post('/alias/:alias', async (req, res) => {
     };
 
     const runId = await triggerWorkflow(w.id, payload, {
-      workflowVersion: w.version
+      workflowVersion: w.version,
+      triggeredBy: 'webhook:alias'
     });
     res.json({ message: 'Workflow triggered successfully via alias url', runId });
   } catch (error: any) {

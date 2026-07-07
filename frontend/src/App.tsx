@@ -13,7 +13,7 @@ import axios from 'axios';
 import { 
   Folder, Plus, Trash2, ArrowLeft, Send, Database, GitBranch, RefreshCw, 
   Key, Settings, Play, History, Activity, AlertCircle, CheckCircle, Copy, Terminal, Save, Undo, Redo, Clock,
-  Sun, Moon, ChevronLeft, ChevronRight, RotateCcw, ShieldAlert, Lock, Unlock, Square, User, Shield, Eye, EyeOff
+  Sun, Moon, ChevronLeft, ChevronRight, RotateCcw, ShieldAlert, Lock, Unlock, Square, Eye, EyeOff
 } from 'lucide-react';
 import { CustomNode } from './components/CustomNode';
 import { NodeConfigurator } from './components/NodeConfigurator';
@@ -23,7 +23,7 @@ const nodeTypes = {
   customNode: CustomNode
 };
 
-type Page = 'projects' | 'workflows' | 'editor' | 'runs' | 'inspector' | 'workflow_settings' | 'profile';
+type Page = 'projects' | 'workflows' | 'editor' | 'runs' | 'inspector' | 'workflow_settings' | 'profile' | 'admin';
 
 export default function App() {
   // Navigation State
@@ -161,6 +161,7 @@ export default function App() {
   const [loginPassword, setLoginPassword] = useState('');
   const [loginError, setLoginError] = useState('');
   const [loginLoading, setLoginLoading] = useState(false);
+  const [showLoginPwd, setShowLoginPwd] = useState(false);
 
   useEffect(() => {
     if (authToken) {
@@ -172,6 +173,11 @@ export default function App() {
       axios.defaults.headers.common['x-user-role'] = currentUser.role;
     } else {
       delete axios.defaults.headers.common['x-user-role'];
+    }
+    if (currentUser?.username) {
+      axios.defaults.headers.common['x-username'] = currentUser.username;
+    } else {
+      delete axios.defaults.headers.common['x-username'];
     }
   }, [authToken, currentUser]);
 
@@ -353,12 +359,16 @@ export default function App() {
   const [profileNewPwd, setProfileNewPwd] = useState('');
   const [profileConfirmPwd, setProfileConfirmPwd] = useState('');
   const [profileShowPwd, setProfileShowPwd] = useState(false);
+  const [profileShowToken, setProfileShowToken] = useState(false);
   const [profileSaving, setProfileSaving] = useState(false);
+  const [showNewUserPwd, setShowNewUserPwd] = useState(false);
+  const [showResetPwd, setShowResetPwd] = useState(false);
 
   // Admin user management states
   const [adminUsers, setAdminUsers] = useState<any[]>([]);
   const [adminUsersLoading, setAdminUsersLoading] = useState(false);
   const [showAddUserModal, setShowAddUserModal] = useState(false);
+  const [adminActiveTab, setAdminActiveTab] = useState<'users'>('users');
   const [newUserForm, setNewUserForm] = useState({ username: '', password: '', role: 'user', display_name: '', sso_token: '' });
   const [newUserSaving, setNewUserSaving] = useState(false);
   const [resetPwdTarget, setResetPwdTarget] = useState<any>(null);
@@ -381,6 +391,7 @@ export default function App() {
     }
   };
 
+  // @ts-ignore - available for keyboard shortcut or header toggle button
   const handleThemeToggle = () => {
     const next = !isLightTheme;
     setIsLightTheme(next);
@@ -422,7 +433,9 @@ export default function App() {
   useEffect(() => {
     if (page === 'profile' && currentUser) {
       setProfileDisplayName(currentUser.display_name || currentUser.username || '');
-      if (currentUser.role === 'admin') loadAdminUsers();
+    }
+    if ((page === 'admin') && currentUser?.role === 'admin') {
+      loadAdminUsers();
     }
   }, [page]);
 
@@ -762,7 +775,7 @@ export default function App() {
       const locked = !!freshWorkflow.trigger_config?.isLocked;
       setIsLocked(locked);
 
-      // Always fitView with constrained zoom â€” never restore saved viewport
+      // Always fitView with constrained zoom — never restore saved viewport
       setTimeout(() => {
         if (reactFlowInstance) {
           reactFlowInstance.fitView({ maxZoom: 1.2 });
@@ -1056,7 +1069,7 @@ export default function App() {
 
   const onInitReactFlow = (instance: any) => {
     setReactFlowInstance(instance);
-    // Always fitView at a consistent zoom â€” never restore saved viewport
+    // Always fitView at a consistent zoom — never restore saved viewport
     setTimeout(() => instance.fitView({ maxZoom: 1.2 }), 100);
   };
 
@@ -1492,15 +1505,25 @@ export default function App() {
               <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: 600 }}>
                 Password
               </label>
-              <input 
-                type="password" 
-                className="form-input" 
-                placeholder="â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢"
-                value={loginPassword}
-                onChange={(e) => setLoginPassword(e.target.value)}
-                style={{ width: '100%', height: '40px' }}
-                required
-              />
+              <div style={{ position: 'relative' }}>
+                <input 
+                  type={showLoginPwd ? 'text' : 'password'}
+                  className="form-input" 
+                  placeholder="Enter your password"
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                  style={{ width: '100%', height: '40px', paddingRight: '44px' }}
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowLoginPwd(v => !v)}
+                  title={showLoginPwd ? 'Hide password' : 'Show password'}
+                  style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', padding: '4px' }}
+                >
+                  {showLoginPwd ? <EyeOff size={15} /> : <Eye size={15} />}
+                </button>
+              </div>
             </div>
 
             {loginError && (
@@ -1541,9 +1564,9 @@ export default function App() {
             gap: '4px'
           }}>
             <div><strong>Identity Providers (Local / Active Directory):</strong></div>
-            <div>â€¢ admin / admin123 (Full privileges)</div>
-            <div>â€¢ service_acc / service123 (Service privileges)</div>
-            <div>â€¢ dev_user / dev123 (User DB privileges)</div>
+            <div>• admin / admin123 (Full privileges)</div>
+            <div>• service_acc / service123 (Service privileges)</div>
+            <div>• dev_user / dev123 (User DB privileges)</div>
           </div>
         </div>
       </div>
@@ -1567,11 +1590,27 @@ export default function App() {
         }}
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div className="logo-container" style={{ justifyContent: sidebarCollapsed ? 'center' : 'flex-start', gap: '10px' }}>
-            <div className="logo-icon" style={{ flexShrink: 0 }}>
-              <Activity size={20} color="#fff" />
+          <div className="logo-container" style={{ justifyContent: sidebarCollapsed ? 'center' : 'space-between', gap: '10px', width: '100%' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <div className="logo-icon" style={{ flexShrink: 0 }}>
+                <Activity size={20} color="#fff" />
+              </div>
+              {!sidebarCollapsed && <span className="logo-text">FlowOrchestra</span>}
             </div>
-            {!sidebarCollapsed && <span className="logo-text">FlowOrchestra</span>}
+            <button
+              className="btn btn-secondary"
+              style={{
+                justifyContent: 'center',
+                padding: '4px 6px',
+                border: 'none',
+                background: 'none',
+                flexShrink: 0
+              }}
+              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+              title={sidebarCollapsed ? 'Expand Menu' : 'Collapse Menu'}
+            >
+              {sidebarCollapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
+            </button>
           </div>
 
           <ul className="nav-list" style={{ display: 'flex', flexDirection: 'column', gap: '4px', padding: 0, margin: 0 }}>
@@ -1594,6 +1633,18 @@ export default function App() {
               <History size={16} style={{ flexShrink: 0 }} />
               {!sidebarCollapsed && <span>Global Runs Log</span>}
             </li>
+
+            {currentUser?.role === 'admin' && (
+              <li
+                className={`nav-item ${page === 'admin' ? 'active' : ''}`}
+                style={{ justifyContent: sidebarCollapsed ? 'center' : 'flex-start', padding: '10px' }}
+                onClick={() => setPage('admin')}
+                title={sidebarCollapsed ? 'Admin Panel' : undefined}
+              >
+                <ShieldAlert size={16} style={{ flexShrink: 0 }} />
+                {!sidebarCollapsed && <span>Admin Panel</span>}
+              </li>
+            )}
 
             {/* Hierarchy Section */}
             {activeProject && (
@@ -1781,31 +1832,7 @@ export default function App() {
           </div>
         )}
 
-        {/* Sidebar Bottom Controls */}
-        <div style={{ 
-          display: 'flex', 
-          flexDirection: sidebarCollapsed ? 'column' : 'row', 
-          gap: '8px', 
-          borderTop: '1px solid var(--border-color)', 
-          paddingTop: '12px',
-          alignItems: 'center',
-          justifyContent: 'space-between'
-        }}>
-          {/* Minimize / Expand Toggle */}
-          <button 
-            className="btn btn-secondary" 
-            style={{ 
-              justifyContent: 'center', 
-              padding: '6px 10px',
-              border: 'none',
-              background: 'none'
-            }}
-            onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-            title={sidebarCollapsed ? "Expand Menu" : "Collapse Menu"}
-          >
-            {sidebarCollapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
-          </button>
-        </div>
+
       </div>
 
       {/* Main Page Area */}
@@ -1813,84 +1840,28 @@ export default function App() {
         
         {/* User Profile Page */}
         {page === 'profile' && currentUser && (
-          <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100%', background: 'var(--bg-main)' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
 
-            {/* Hero Banner */}
-            <div style={{
-              position: 'relative',
-              background: 'linear-gradient(135deg, rgba(99,102,241,0.25) 0%, rgba(168,85,247,0.18) 50%, rgba(236,72,153,0.12) 100%)',
-              borderBottom: '1px solid var(--border-color)',
-              padding: '36px 40px 28px',
-              overflow: 'hidden'
-            }}>
-              {/* decorative blobs */}
-              <div style={{ position: 'absolute', top: '-40px', right: '-40px', width: '200px', height: '200px', borderRadius: '50%', background: 'rgba(99,102,241,0.12)', pointerEvents: 'none' }} />
-              <div style={{ position: 'absolute', bottom: '-30px', left: '30%', width: '140px', height: '140px', borderRadius: '50%', background: 'rgba(168,85,247,0.1)', pointerEvents: 'none' }} />
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '24px', position: 'relative', zIndex: 1 }}>
-                {/* Avatar */}
-                <div style={{
-                  width: '80px', height: '80px', borderRadius: '50%', flexShrink: 0,
-                  background: 'linear-gradient(135deg, #6366f1 0%, #a855f7 60%, #ec4899 100%)',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  fontSize: '1.8rem', fontWeight: 800, color: '#fff',
-                  boxShadow: '0 8px 32px rgba(99,102,241,0.45), 0 2px 8px rgba(0,0,0,0.3)',
-                  border: '3px solid rgba(255,255,255,0.15)'
-                }}>
-                  {(currentUser.display_name || currentUser.username).substring(0, 2).toUpperCase()}
-                </div>
-                {/* Identity text */}
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '3px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    {currentUser.display_name || currentUser.username}
-                    <span style={{
-                      fontSize: '0.65rem', fontWeight: 700, padding: '3px 9px', borderRadius: '20px', letterSpacing: '0.05em',
-                      background: currentUser.role === 'admin' ? 'rgba(251,191,36,0.18)' : currentUser.role === 'service' ? 'rgba(56,189,248,0.18)' : 'rgba(52,211,153,0.18)',
-                      color: currentUser.role === 'admin' ? '#fbbf24' : currentUser.role === 'service' ? '#38bdf8' : '#34d399',
-                      border: `1px solid ${currentUser.role === 'admin' ? 'rgba(251,191,36,0.35)' : currentUser.role === 'service' ? 'rgba(56,189,248,0.35)' : 'rgba(52,211,153,0.35)'}`,
-                      textTransform: 'uppercase'
-                    }}>
-                      {currentUser.role}
-                    </span>
-                  </div>
-                  <div style={{ fontSize: '0.83rem', color: 'var(--text-muted)', marginBottom: '14px' }}>@{currentUser.username}</div>
-                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                    {[
-                      { icon: <Shield size={12} />, label: 'SSO Authenticated', color: '#6366f1' },
-                      { icon: <Activity size={12} />, label: 'Workflow Engine Access', color: '#a855f7' },
-                    ].map(badge => (
-                      <span key={badge.label} style={{
-                        display: 'inline-flex', alignItems: 'center', gap: '5px',
-                        background: `${badge.color}20`, color: badge.color,
-                        fontSize: '0.72rem', fontWeight: 600, padding: '4px 11px',
-                        borderRadius: '20px', border: `1px solid ${badge.color}35`
-                      }}>
-                        {badge.icon} {badge.label}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                {/* Back button */}
-                <button className="btn btn-secondary" onClick={() => setPage('projects')} style={{ alignSelf: 'flex-start', display: 'flex', alignItems: 'center', gap: '7px', fontSize: '0.82rem' }}>
-                  <ArrowLeft size={15} /> Back
+            <div className="top-header">
+              <div className="page-title-area" style={{ flexDirection: 'row', alignItems: 'center', gap: '12px' }}>
+                <button className="btn btn-secondary" style={{ padding: '8px' }} onClick={() => setPage('projects')}>
+                  <ArrowLeft size={16} />
                 </button>
+                <div>
+                  <h1 className="page-title">My Profile</h1>
+                  <span className="page-subtitle">@{currentUser.username} &middot; <span style={{ textTransform: 'capitalize' }}>{currentUser.role}</span></span>
+                </div>
               </div>
             </div>
 
             {/* Body content */}
-            <div style={{ padding: '32px 40px', display: 'flex', flexDirection: 'column', gap: '20px', maxWidth: '900px', width: '100%', margin: '0 auto', boxSizing: 'border-box' }}>
+            <div style={{ flex: 1, overflowY: 'auto', padding: '24px 32px', display: 'flex', flexDirection: 'column', gap: '20px', maxWidth: '900px', width: '100%', margin: '0 auto', boxSizing: 'border-box' }}>
 
-              {/* â”€â”€ Profile Details Card â”€â”€ */}
+              {/* Profile Details Card */}
               <div className="card" style={{ padding: '0', overflow: 'hidden' }}>
-                {/* Card header */}
-                <div style={{ padding: '16px 24px', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(99,102,241,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <User size={15} color="#6366f1" />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-main)' }}>Profile Details</div>
-                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Update your display name and view account info</div>
-                  </div>
+                <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border-color)' }}>
+                  <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-main)' }}>Profile Details</div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px' }}>Update your display name and view account info</div>
                 </div>
                 {/* Card body */}
                 <div style={{ padding: '24px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '18px' }}>
@@ -1919,14 +1890,14 @@ export default function App() {
                     <div style={{ position: 'relative' }}>
                       <input
                         className="form-input"
-                        type={profileShowPwd ? 'text' : 'password'}
-                        value={currentUser.sso_token || 'â€”'}
+                        type={profileShowToken ? 'text' : 'password'}
+                        value={currentUser.sso_token || '—'}
                         readOnly
-                        style={{ opacity: 0.7, cursor: 'default', paddingRight: '44px', fontFamily: profileShowPwd ? 'monospace' : undefined, fontSize: '0.85rem' }}
+                        style={{ width: '100%', opacity: 0.7, cursor: 'default', paddingRight: '44px', fontFamily: profileShowToken ? 'monospace' : undefined, fontSize: '0.85rem', boxSizing: 'border-box' }}
                       />
-                      <button onClick={() => setProfileShowPwd(!profileShowPwd)} title={profileShowPwd ? 'Hide token' : 'Reveal token'}
+                      <button type="button" onClick={() => setProfileShowToken(v => !v)} title={profileShowToken ? 'Hide token' : 'Reveal token'}
                         style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', padding: '4px' }}>
-                        {profileShowPwd ? <EyeOff size={15} /> : <Eye size={15} />}
+                        {profileShowToken ? <EyeOff size={15} /> : <Eye size={15} />}
                       </button>
                     </div>
                     <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '4px' }}>Used for integrated database authentication</div>
@@ -1934,24 +1905,19 @@ export default function App() {
                 </div>
               </div>
 
-              {/* â”€â”€ Theme Preference Card â”€â”€ */}
+              {/* Theme Preference Card */}
               <div className="card" style={{ padding: '0', overflow: 'hidden' }}>
-                <div style={{ padding: '16px 24px', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(168,85,247,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    {isLightTheme ? <Sun size={15} color="#a855f7" /> : <Moon size={15} color="#a855f7" />}
-                  </div>
+                <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <div>
-                    <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-main)' }}>Theme Preference</div>
-                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Persisted to your account â€” synced across sessions</div>
+                    <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-main)' }}>Theme Preference</div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px' }}>Synced to your account across sessions</div>
                   </div>
-                  <div style={{ marginLeft: 'auto', fontSize: '0.75rem', color: 'var(--accent-main)', fontWeight: 600 }}>
-                    Currently: {isLightTheme ? 'Light' : 'Dark'} Mode
-                  </div>
+                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Currently: {isLightTheme ? 'Light' : 'Dark'} Mode</span>
                 </div>
                 <div style={{ padding: '24px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
                   {([
-                    { key: 'dark' as const, label: 'Dark Mode', sub: 'Easy on the eyes â€” ideal for long sessions', previewBg: 'linear-gradient(160deg,#0d1117 0%,#161b22 50%,#1c2128 100%)', previewDot: '#6366f1', icon: <Moon size={20} color="#a78bfa" /> },
-                    { key: 'light' as const, label: 'Light Mode', sub: 'Clean and minimal â€” great for bright environments', previewBg: 'linear-gradient(160deg,#f8fafc 0%,#e8edf5 50%,#dde3ee 100%)', previewDot: '#6366f1', icon: <Sun size={20} color="#f59e0b" /> },
+                    { key: 'dark' as const, label: 'Dark Mode', sub: 'Easy on the eyes — ideal for long sessions', previewBg: 'linear-gradient(160deg,#0d1117 0%,#161b22 50%,#1c2128 100%)', previewDot: '#6366f1', icon: <Moon size={20} color="#a78bfa" /> },
+                    { key: 'light' as const, label: 'Light Mode', sub: 'Clean and minimal — great for bright environments', previewBg: 'linear-gradient(160deg,#f8fafc 0%,#e8edf5 50%,#dde3ee 100%)', previewDot: '#6366f1', icon: <Sun size={20} color="#f59e0b" /> },
                   ]).map(opt => {
                     const active = (isLightTheme ? 'light' : 'dark') === opt.key;
                     return (
@@ -1994,42 +1960,55 @@ export default function App() {
                 </div>
               </div>
 
-              {/* â”€â”€ Change Password Card â”€â”€ */}
+              {/* Change Password Card */}
               <div className="card" style={{ padding: '0', overflow: 'hidden' }}>
-                <div style={{ padding: '16px 24px', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(239,68,68,0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <Lock size={15} color="#ef4444" />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-main)' }}>Change Password</div>
-                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Leave blank to keep your current password</div>
-                  </div>
+                <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border-color)' }}>
+                  <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-main)' }}>Change Password</div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px' }}>Leave blank to keep your current password</div>
                 </div>
                 <div style={{ padding: '24px' }}>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '16px' }}>
                     <div>
                       <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '7px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Current Password</label>
-                      <input className="form-input" type="password" placeholder="Enter current password"
-                        value={profileCurrentPwd} onChange={e => setProfileCurrentPwd(e.target.value)}
-                        autoComplete="current-password" style={{ fontSize: '0.88rem' }} />
+                      <div style={{ position: 'relative' }}>
+                        <input className="form-input" type={profileShowPwd ? 'text' : 'password'} placeholder="Enter current password"
+                          value={profileCurrentPwd} onChange={e => setProfileCurrentPwd(e.target.value)}
+                          autoComplete="current-password" style={{ fontSize: '0.88rem', paddingRight: '44px' }} />
+                        <button type="button" onClick={() => setProfileShowPwd(v => !v)} title={profileShowPwd ? 'Hide' : 'Show'}
+                          style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', padding: '4px' }}>
+                          {profileShowPwd ? <EyeOff size={14} /> : <Eye size={14} />}
+                        </button>
+                      </div>
                     </div>
                     <div>
                       <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '7px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>New Password</label>
-                      <input className="form-input" type="password" placeholder="Min. 6 characters"
-                        value={profileNewPwd} onChange={e => setProfileNewPwd(e.target.value)}
-                        autoComplete="new-password" style={{ fontSize: '0.88rem' }} />
+                      <div style={{ position: 'relative' }}>
+                        <input className="form-input" type={profileShowPwd ? 'text' : 'password'} placeholder="Min. 6 characters"
+                          value={profileNewPwd} onChange={e => setProfileNewPwd(e.target.value)}
+                          autoComplete="new-password" style={{ fontSize: '0.88rem', paddingRight: '44px' }} />
+                        <button type="button" onClick={() => setProfileShowPwd(v => !v)} title={profileShowPwd ? 'Hide' : 'Show'}
+                          style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', padding: '4px' }}>
+                          {profileShowPwd ? <EyeOff size={14} /> : <Eye size={14} />}
+                        </button>
+                      </div>
                     </div>
                     <div>
                       <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '7px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Confirm Password</label>
-                      <input className="form-input" type="password" placeholder="Re-enter new password"
-                        value={profileConfirmPwd} onChange={e => setProfileConfirmPwd(e.target.value)}
-                        autoComplete="new-password"
-                        style={{ fontSize: '0.88rem', borderColor: profileNewPwd && profileConfirmPwd && profileNewPwd !== profileConfirmPwd ? '#ef4444' : undefined }} />
+                      <div style={{ position: 'relative' }}>
+                        <input className="form-input" type={profileShowPwd ? 'text' : 'password'} placeholder="Re-enter new password"
+                          value={profileConfirmPwd} onChange={e => setProfileConfirmPwd(e.target.value)}
+                          autoComplete="new-password"
+                          style={{ fontSize: '0.88rem', paddingRight: '44px', borderColor: profileNewPwd && profileConfirmPwd && profileNewPwd !== profileConfirmPwd ? '#ef4444' : undefined }} />
+                        <button type="button" onClick={() => setProfileShowPwd(v => !v)} title={profileShowPwd ? 'Hide' : 'Show'}
+                          style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', padding: '4px' }}>
+                          {profileShowPwd ? <EyeOff size={14} /> : <Eye size={14} />}
+                        </button>
+                      </div>
                     </div>
                   </div>
                   {profileNewPwd && profileConfirmPwd && profileNewPwd !== profileConfirmPwd && (
                     <div style={{ marginTop: '12px', display: 'flex', alignItems: 'center', gap: '7px', color: '#ef4444', fontSize: '0.79rem', background: 'rgba(239,68,68,0.08)', padding: '8px 12px', borderRadius: '8px', border: '1px solid rgba(239,68,68,0.2)' }}>
-                      <AlertCircle size={14} /> Passwords do not match â€” please check and re-enter
+                      <AlertCircle size={14} /> Passwords do not match — please check and re-enter
                     </div>
                   )}
                   {profileNewPwd && profileConfirmPwd && profileNewPwd === profileConfirmPwd && profileNewPwd.length >= 6 && (
@@ -2040,7 +2019,7 @@ export default function App() {
                 </div>
               </div>
 
-              {/* â”€â”€ Action Bar â”€â”€ */}
+              {/* ── Action Bar ── */}
               <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '12px', padding: '4px 0 24px' }}>
                 <button className="btn btn-secondary" onClick={() => setPage('projects')} style={{ fontSize: '0.85rem' }}>
                   Discard Changes
@@ -2054,6 +2033,226 @@ export default function App() {
                 </button>
               </div>
 
+            </div>
+          </div>
+        )}
+
+        {/* Admin Panel Page */}
+        {page === 'admin' && currentUser?.role === 'admin' && (
+          <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+
+            <div className="top-header">
+              <div className="page-title-area" style={{ flexDirection: 'row', alignItems: 'center', gap: '12px' }}>
+                <button className="btn btn-secondary" style={{ padding: '8px' }} onClick={() => setPage('projects')}>
+                  <ArrowLeft size={16} />
+                </button>
+                <div>
+                  <h1 className="page-title">Admin Panel</h1>
+                  <span className="page-subtitle">Manage users, permissions and system activity</span>
+                </div>
+              </div>
+              {adminActiveTab === 'users' && (
+                <button className="btn btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+                  onClick={() => { setNewUserForm({ username: '', password: '', role: 'user', display_name: '', sso_token: '' }); setShowAddUserModal(true); }}>
+                  <Plus size={16} /> Add User
+                </button>
+              )}
+            </div>
+
+            {/* Tab Bar */}
+            <div style={{ display: 'flex', gap: '0', borderBottom: '1px solid var(--border-color)', background: 'var(--bg-secondary)', paddingLeft: '24px' }}>
+              {([
+                { key: 'users', label: 'Users' },
+              ] as const).map(tab => (
+                <button
+                  key={tab.key}
+                  onClick={() => setAdminActiveTab(tab.key)}
+                  style={{
+                    padding: '10px 20px',
+                    fontSize: '0.83rem',
+                    fontWeight: adminActiveTab === tab.key ? 700 : 500,
+                    color: adminActiveTab === tab.key ? 'var(--accent-light)' : 'var(--text-muted)',
+                    background: 'none',
+                    border: 'none',
+                    borderBottom: adminActiveTab === tab.key ? '2px solid var(--accent-light)' : '2px solid transparent',
+                    cursor: 'pointer',
+                    transition: 'color 0.15s ease',
+                    marginBottom: '-1px'
+                  }}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <div style={{ flex: 1, overflowY: 'auto', padding: '24px 32px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              {adminActiveTab === 'users' && (
+                <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+                  {adminUsersLoading ? (
+                  <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                    <RefreshCw size={20} style={{ animation: 'spin 1s linear infinite', marginBottom: '8px' }} />
+                    <div style={{ fontSize: '0.85rem' }}>Loading users...</div>
+                  </div>
+                ) : (
+                  <table className="run-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+                    <thead>
+                      <tr>
+                        <th>Username</th>
+                        <th>Display Name</th>
+                        <th>Role</th>
+                        <th>Status</th>
+                        <th>Created</th>
+                        <th style={{ textAlign: 'right', paddingRight: '16px' }}>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {adminUsers.map(u => (
+                        <tr key={u.id}>
+                          <td style={{ fontWeight: 600, fontFamily: 'var(--font-mono)', fontSize: '0.82rem' }}>
+                            {u.username}
+                            {u.id === currentUser.id && <span style={{ marginLeft: '6px', fontSize: '0.65rem', color: '#6366f1', background: 'rgba(99,102,241,0.12)', padding: '2px 6px', borderRadius: '8px', border: '1px solid rgba(99,102,241,0.2)' }}>you</span>}
+                          </td>
+                          <td style={{ color: 'var(--text-muted)' }}>{u.display_name || u.username}</td>
+                          <td>
+                            <span style={{
+                              fontSize: '0.7rem', fontWeight: 700, padding: '2px 8px', borderRadius: '12px', textTransform: 'uppercase' as const,
+                              background: u.role === 'admin' ? 'rgba(251,191,36,0.15)' : 'rgba(52,211,153,0.12)',
+                              color: u.role === 'admin' ? '#fbbf24' : '#34d399',
+                              border: `1px solid ${u.role === 'admin' ? 'rgba(251,191,36,0.3)' : 'rgba(52,211,153,0.25)'}`
+                            }}>{u.role}</span>
+                          </td>
+                          <td>
+                            <span style={{
+                              fontSize: '0.75rem', fontWeight: 600, padding: '3px 10px', borderRadius: '12px',
+                              background: u.active ? 'rgba(16,185,129,0.12)' : 'rgba(239,68,68,0.1)',
+                              color: u.active ? '#10b981' : '#ef4444',
+                              border: `1px solid ${u.active ? 'rgba(16,185,129,0.25)' : 'rgba(239,68,68,0.2)'}`
+                            }}>{u.active ? 'Active' : 'Inactive'}</span>
+                          </td>
+                          <td style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>{u.created_at ? new Date(u.created_at).toLocaleDateString() : '—'}</td>
+                          <td style={{ textAlign: 'right', paddingRight: '12px' }} onClick={e => e.stopPropagation()}>
+                            <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end', alignItems: 'center' }}>
+                              <button
+                                className="btn btn-secondary"
+                                style={{ padding: '4px 10px', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '4px',
+                                  color: u.active ? 'var(--warning)' : 'var(--success)' }}
+                                onClick={() => handleToggleUserStatus(u)}
+                                disabled={u.id === currentUser.id}
+                                title={u.id === currentUser.id ? 'Cannot deactivate yourself' : (u.active ? 'Deactivate' : 'Activate')}
+                              >
+                                {u.active ? <Lock size={12} /> : <Unlock size={12} />}
+                                {u.active ? 'Deactivate' : 'Activate'}
+                              </button>
+                              <button
+                                className="btn btn-secondary"
+                                style={{ padding: '4px 10px', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '4px' }}
+                                onClick={() => { setResetPwdTarget(u); setResetPwdValue(''); }}
+                              >
+                                <Key size={12} /> Reset Pwd
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                      {adminUsers.length === 0 && (
+                        <tr><td colSpan={6} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>No users found</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Add User Modal */}
+        {showAddUserModal && (
+          <div className="modal-overlay" onClick={() => setShowAddUserModal(false)}>
+            <div className="modal-container" onClick={e => e.stopPropagation()} style={{ maxWidth: '460px' }}>
+              <div style={{ marginBottom: '20px' }}>
+                <div style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-main)' }}>Add New User</div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '2px' }}>Create a new account with login credentials</div>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Username *</label>
+                  <input className="form-input" placeholder="e.g. john.doe" value={newUserForm.username}
+                    onChange={e => setNewUserForm(f => ({ ...f, username: e.target.value }))} />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Password * (min 6 chars)</label>
+                  <div style={{ position: 'relative' }}>
+                    <input className="form-input" type={showNewUserPwd ? 'text' : 'password'} placeholder="Temporary password" value={newUserForm.password}
+                      onChange={e => setNewUserForm(f => ({ ...f, password: e.target.value }))} style={{ paddingRight: '44px' }} />
+                    <button type="button" onClick={() => setShowNewUserPwd(v => !v)} title={showNewUserPwd ? 'Hide' : 'Show'}
+                      style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', padding: '4px' }}>
+                      {showNewUserPwd ? <EyeOff size={14} /> : <Eye size={14} />}
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Display Name</label>
+                  <input className="form-input" placeholder="Full name (optional)" value={newUserForm.display_name}
+                    onChange={e => setNewUserForm(f => ({ ...f, display_name: e.target.value }))} />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Role</label>
+                  <select className="form-input" value={newUserForm.role} onChange={e => setNewUserForm(f => ({ ...f, role: e.target.value }))}>
+                    <option value="user">User</option>
+                    <option value="admin">Admin</option>
+                    <option value="service">Service</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>SSO / DB Token (optional)</label>
+                  <input className="form-input" placeholder="Token for database authentication" value={newUserForm.sso_token}
+                    onChange={e => setNewUserForm(f => ({ ...f, sso_token: e.target.value }))} />
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: '10px', marginTop: '22px', justifyContent: 'flex-end' }}>
+                <button className="btn btn-secondary" onClick={() => { setShowAddUserModal(false); setShowNewUserPwd(false); }}>Cancel</button>
+                <button className="btn btn-primary" onClick={handleAddUser} disabled={newUserSaving}
+                  style={{ minWidth: '120px', display: 'flex', alignItems: 'center', gap: '6px', justifyContent: 'center' }}>
+                  {newUserSaving ? <><RefreshCw size={13} style={{ animation: 'spin 1s linear infinite' }} /> Creating...</> : <><Plus size={13} /> Create User</>}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Reset Password Modal */}
+        {resetPwdTarget && (
+          <div className="modal-overlay" onClick={() => setResetPwdTarget(null)}>
+            <div className="modal-container" onClick={e => e.stopPropagation()} style={{ maxWidth: '400px' }}>
+              <div style={{ marginBottom: '18px' }}>
+                <div style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-main)' }}>Reset Password</div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                  Set a new password for <strong style={{ color: 'var(--accent-light)' }}>{resetPwdTarget.username}</strong>
+                </div>
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>New Password (min 6 chars)</label>
+                <div style={{ position: 'relative' }}>
+                  <input className="form-input" type={showResetPwd ? 'text' : 'password'} placeholder="Enter new password" value={resetPwdValue}
+                    onChange={e => setResetPwdValue(e.target.value)}
+                    style={{ paddingRight: '44px', borderColor: resetPwdValue && resetPwdValue.length < 6 ? '#ef4444' : undefined }} />
+                  <button type="button" onClick={() => setShowResetPwd(v => !v)} title={showResetPwd ? 'Hide' : 'Show'}
+                    style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', padding: '4px' }}>
+                    {showResetPwd ? <EyeOff size={14} /> : <Eye size={14} />}
+                  </button>
+                </div>
+                {resetPwdValue && resetPwdValue.length < 6 && (
+                  <div style={{ fontSize: '0.72rem', color: '#ef4444', marginTop: '4px' }}>Must be at least 6 characters</div>
+                )}
+              </div>
+              <div style={{ display: 'flex', gap: '10px', marginTop: '20px', justifyContent: 'flex-end' }}>
+                <button className="btn btn-secondary" onClick={() => { setResetPwdTarget(null); setResetPwdValue(''); setShowResetPwd(false); }}>Cancel</button>
+                <button className="btn btn-primary" onClick={handleResetPassword} disabled={resetPwdSaving || resetPwdValue.length < 6}
+                  style={{ minWidth: '120px', display: 'flex', alignItems: 'center', gap: '6px', justifyContent: 'center', background: 'rgba(239,68,68,0.85)', border: 'none' }}>
+                  {resetPwdSaving ? <><RefreshCw size={13} style={{ animation: 'spin 1s linear infinite' }} /> Saving...</> : <><Key size={13} /> Reset Password</>}
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -2075,10 +2274,12 @@ export default function App() {
                   value={projectSearch}
                   onChange={(e) => setProjectSearch(e.target.value)}
                 />
-                <button className="btn btn-primary" onClick={() => { setIsEditingProject(false); setNewProject({ name: '', description: '' }); setShowProjectModal(true); }}>
-                  <Plus size={16} />
-                  <span>New Project</span>
-                </button>
+                {currentUser?.role === 'admin' && (
+                  <button className="btn btn-primary" onClick={() => { setIsEditingProject(false); setNewProject({ name: '', description: '' }); setShowProjectModal(true); }}>
+                    <Plus size={16} />
+                    <span>New Project</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -2136,7 +2337,7 @@ export default function App() {
                         {getProjectSortIndicator('status', projectSort)}
                       </span>
                     </th>
-                    <th style={{ width: '120px', textAlign: 'right' }}>Actions</th>
+                    {currentUser?.role === 'admin' && <th style={{ width: '120px', textAlign: 'right' }}>Actions</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -2149,40 +2350,48 @@ export default function App() {
                       <td style={{ fontWeight: 600, color: 'var(--text-main)' }}>{project.name}</td>
                       <td style={{ color: 'var(--text-muted)' }}>{project.description || 'No description'}</td>
                       <td>{new Date(project.created_at).toLocaleString()}</td>
-                      <td>{project.updated_at ? new Date(project.updated_at).toLocaleString() : 'â€”'}</td>
+                      <td>{project.updated_at ? new Date(project.updated_at).toLocaleString() : '—'}</td>
                       <td>
-                        <button
-                          className={`badge ${project.active === 1 ? 'badge-completed' : 'badge-failed'}`}
-                          style={{ border: 'none', cursor: 'pointer' }}
-                          onClick={(e) => handleToggleActiveProject(project, e)}
-                          title="Toggle active status"
-                        >
-                          {project.active === 1 ? 'Active' : 'Inactive'}
-                        </button>
-                      </td>
-                      <td style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
-                        <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
-                          <button 
-                            className="btn btn-secondary"
-                            style={{ padding: '4px 8px', fontSize: '0.75rem' }}
-                            onClick={(e) => handleEditProjectClick(project, e)}
+                        {currentUser?.role === 'admin' ? (
+                          <button
+                            className={`badge ${project.active === 1 ? 'badge-completed' : 'badge-failed'}`}
+                            style={{ border: 'none', cursor: 'pointer' }}
+                            onClick={(e) => handleToggleActiveProject(project, e)}
+                            title="Toggle active status"
                           >
-                            Edit
+                            {project.active === 1 ? 'Active' : 'Inactive'}
                           </button>
-                          <button 
-                            className="btn btn-danger"
-                            style={{ padding: '4px 8px', fontSize: '0.75rem', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.2)' }}
-                            onClick={(e) => handleDeleteProject(project.id, e)}
-                          >
-                            Delete
-                          </button>
-                        </div>
+                        ) : (
+                          <span className={`badge ${project.active === 1 ? 'badge-completed' : 'badge-failed'}`}>
+                            {project.active === 1 ? 'Active' : 'Inactive'}
+                          </span>
+                        )}
                       </td>
+                      {currentUser?.role === 'admin' && (
+                        <td style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
+                          <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+                            <button 
+                              className="btn btn-secondary"
+                              style={{ padding: '4px 8px', fontSize: '0.75rem' }}
+                              onClick={(e) => handleEditProjectClick(project, e)}
+                            >
+                              Edit
+                            </button>
+                            <button 
+                              className="btn btn-danger"
+                              style={{ padding: '4px 8px', fontSize: '0.75rem', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.2)' }}
+                              onClick={(e) => handleDeleteProject(project.id, e)}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   ))}
                   {filteredProjects.length === 0 && (
                     <tr>
-                      <td colSpan={5} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
+                      <td colSpan={currentUser?.role === 'admin' ? 6 : 5} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
                         <Folder size={32} style={{ opacity: 0.3, marginBottom: '8px' }} />
                         <p>No projects found matching the criteria.</p>
                       </td>
@@ -2227,10 +2436,12 @@ export default function App() {
                   <option value="name-asc">Name: A-Z</option>
                   <option value="name-desc">Name: Z-A</option>
                 </select>
-                <button className="btn btn-primary" onClick={() => setShowWorkflowModal(true)}>
-                  <Plus size={18} />
-                  <span>New Workflow</span>
-                </button>
+                {currentUser?.role === 'admin' && (
+                  <button className="btn btn-primary" onClick={() => setShowWorkflowModal(true)}>
+                    <Plus size={18} />
+                    <span>New Workflow</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -2291,8 +2502,8 @@ export default function App() {
                                 {w.description || 'No description provided.'}
                               </p>
                               <div style={{ display: 'flex', gap: '16px', fontSize: '0.7rem', color: 'var(--text-dark)', marginTop: '4px' }}>
-                                <div>Created: {w.created_at ? new Date(w.created_at).toLocaleString() : 'â€”'}</div>
-                                <div>Updated: {w.updated_at ? new Date(w.updated_at).toLocaleString() : 'â€”'}</div>
+                                <div>Created: {w.created_at ? new Date(w.created_at).toLocaleString() : '—'}</div>
+                                <div>Updated: {w.updated_at ? new Date(w.updated_at).toLocaleString() : '—'}</div>
                               </div>
                             </div>
 
@@ -2331,21 +2542,25 @@ export default function App() {
                                   <Settings size={13} />
                                   <span>Config</span>
                                 </button>
-                                <button 
-                                  className="btn btn-secondary" 
-                                  style={{ padding: '6px', width: '32px', height: '32px', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'rgba(255, 255, 255, 0.04)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}
-                                  onClick={(e) => { e.stopPropagation(); handleDuplicateWorkflow(w.id, e); }}
-                                  title="Duplicate Workflow"
-                                >
-                                  <Copy size={13} />
-                                </button>
-                                <button 
-                                  className="btn btn-danger" 
-                                  style={{ padding: '6px', width: '32px', height: '32px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                                  onClick={(e) => { e.stopPropagation(); handleDeleteWorkflow(w.id, e); }}
-                                >
-                                  <Trash2 size={14} />
-                                </button>
+                                {currentUser?.role === 'admin' && (
+                                  <button 
+                                    className="btn btn-secondary" 
+                                    style={{ padding: '6px', width: '32px', height: '32px', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'rgba(255, 255, 255, 0.04)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}
+                                    onClick={(e) => { e.stopPropagation(); handleDuplicateWorkflow(w.id, e); }}
+                                    title="Duplicate Workflow"
+                                  >
+                                    <Copy size={13} />
+                                  </button>
+                                )}
+                                {currentUser?.role === 'admin' && (
+                                  <button 
+                                    className="btn btn-danger" 
+                                    style={{ padding: '6px', width: '32px', height: '32px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                                    onClick={(e) => { e.stopPropagation(); handleDeleteWorkflow(w.id, e); }}
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                )}
                               </div>
 
                               <span style={{ fontSize: '0.78rem', color: 'var(--accent-light)', fontWeight: 600, marginLeft: '8px', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }} onClick={() => handleSelectWorkflow(w)}>
@@ -2461,7 +2676,7 @@ export default function App() {
               </button>
             </div>
 
-            {/* Core Designer Canvas â€” always flex:1, no jumping */}
+            {/* Core Designer Canvas — always flex:1, no jumping */}
             <div style={{ flex: 1, height: '100%', position: 'relative', minWidth: 0 }}>
               
               {/* Canvas header controls */}
@@ -2566,7 +2781,7 @@ export default function App() {
               </ReactFlow>
             </div>
 
-            {/* Config Drawer â€” only shows on node click */}
+            {/* Config Drawer — only shows on node click */}
             {selectedNode && (
               <div style={{
                 width: '28%',
@@ -2601,7 +2816,7 @@ export default function App() {
                 <div>
                   <h1 className="page-title">
                     {showAuditLog ? (
-                      'Audit Log â€” Deleted Runs'
+                      'Audit Log — Deleted Runs'
                     ) : activeWorkflow ? (
                       <span 
                         style={{ cursor: 'pointer', transition: 'color var(--transition-fast)' }}
@@ -2730,6 +2945,7 @@ export default function App() {
                                  {getSortIndicator('trigger', runSort)}
                                </span>
                              </th>
+                            <th style={{ fontSize: '0.8rem' }}>Triggered By</th>
                             <th 
                               style={{ cursor: 'pointer', userSelect: 'none' }} 
                               onClick={() => handleToggleRunSort('date')}
@@ -2794,7 +3010,7 @@ export default function App() {
                                       title={String(run.trigger_data._rerunOf)} 
                                       style={{ fontSize: '0.65rem', color: 'var(--warning)', marginTop: '2px' }}
                                     >
-                                      â†© Re-run of {String(run.trigger_data._rerunOf).slice(0, 8)}
+                                      ↩ Re-run of {String(run.trigger_data._rerunOf).slice(0, 8)}
                                     </div>
                                   )}
                                 </td>
@@ -2805,6 +3021,9 @@ export default function App() {
                                       {Object.keys(run.trigger_data).filter((k: string) => !k.startsWith('_')).length > 0 ? 'Payload' : 'Empty'}
                                     </span>
                                   ) : 'Manual'}
+                                </td>
+                                <td style={{ fontSize: '0.78rem', color: run.triggered_by ? 'var(--accent-light)' : 'var(--text-dark)', fontFamily: run.triggered_by ? 'var(--font-mono)' : undefined }}>
+                                  {run.triggered_by || <span style={{ color: 'var(--text-dark)', fontStyle: 'italic' }}>—</span>}
                                 </td>
                                 <td style={{ fontSize: '0.82rem' }}>{started.toLocaleString()}</td>
                                 <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.82rem' }}>{duration}</td>
@@ -2955,7 +3174,7 @@ export default function App() {
                     <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
                       {auditTotal} archived deletion record{auditTotal !== 1 ? 's' : ''}
                     </div>
-                    {auditLogs.length > 0 && (
+                    {auditLogs.length > 0 && currentUser?.role === 'admin' && (
                       <button
                         className="btn btn-secondary"
                         style={{ fontSize: '0.75rem', color: 'var(--danger)', borderColor: 'rgba(239,68,68,0.3)', gap: '5px' }}
@@ -3059,6 +3278,8 @@ export default function App() {
                                {getAuditSortIndicator('reason', auditSort)}
                              </span>
                            </th>
+                          <th>Triggered By</th>
+                          <th>Deleted By</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -3072,6 +3293,8 @@ export default function App() {
                             <td style={{ fontSize: '0.78rem' }}>{a.original_started_at ? new Date(a.original_started_at).toLocaleString() : 'â€“'}</td>
                             <td style={{ fontSize: '0.78rem', color: 'var(--warning)' }}>{a.deleted_at ? new Date(a.deleted_at).toLocaleString() : 'â€“'}</td>
                             <td style={{ fontSize: '0.75rem', color: 'var(--text-muted)', maxWidth: '160px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.deleted_reason}</td>
+                            <td style={{ fontSize: '0.78rem', color: a.triggered_by ? 'var(--accent-light)' : 'var(--text-dark)', fontFamily: 'var(--font-mono)' }}>{a.triggered_by || '—'}</td>
+                            <td style={{ fontSize: '0.78rem', color: a.deleted_by ? 'var(--warning)' : 'var(--text-dark)', fontFamily: 'var(--font-mono)' }}>{a.deleted_by || '—'}</td>
                           </tr>
                         ))}
                         {auditLogs.length === 0 && (
@@ -3345,7 +3568,7 @@ export default function App() {
                       const durationStr = durationMs !== null ? (durationMs > 1000 ? `${(durationMs / 1000).toFixed(2)}s` : `${durationMs}ms`) : 'â€“';
                       const isExpanded = expandedExecId === exec.id || expandedExecId === 'all';
 
-                      // Safe string coercions â€” prevent React error #31 (objects rendered as children)
+                      // Safe string coercions — prevent React error #31 (objects rendered as children)
                       const safeStr = (val: any): string => {
                         if (val === null || val === undefined) return '';
                         if (typeof val === 'string') return val;
@@ -3364,8 +3587,8 @@ export default function App() {
                       const nodeName = safeStr(exec.node_name);
                       const nodeId = safeStr(exec.node_id);
                       const nodeType = safeStr(exec.node_type);
-                      const inputDisplay = exec.input_data ? safeJson(exec.input_data) : 'â€” No input data logged â€”';
-                      const outputDisplay = exec.output_data ? safeJson(exec.output_data) : 'â€” No output data logged â€”';
+                      const inputDisplay = exec.input_data ? safeJson(exec.input_data) : '— No input data logged —';
+                      const outputDisplay = exec.output_data ? safeJson(exec.output_data) : '— No output data logged —';
                       const errorDisplay = exec.error_message ? safeStr(exec.error_message) : null;
                       const logsDisplay = exec.logs ? safeStr(exec.logs) : null;
 
@@ -3474,7 +3697,7 @@ export default function App() {
                                 transform: isExpanded ? 'rotate(90deg)' : 'none',
                                 flexShrink: 0
                               }}>
-                                â€º
+                                ›
                               </div>
                             </div>
 
@@ -3617,7 +3840,7 @@ export default function App() {
             </div>
 
             {/* Read-only logs inspector right drawer */}
-            {/* Read-only logs inspector right drawer â€” only show if a node is selected */}
+            {/* Read-only logs inspector right drawer — only show if a node is selected */}
             {inspectorViewMode === 'canvas' && selectedInspectorNode && (
               <div className="details-drawer glass" style={{ width: '28%', minWidth: '260px', maxWidth: '480px', height: '100%', flexShrink: 0 }}>
                 <div className="drawer-header">

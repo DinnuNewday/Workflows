@@ -69,6 +69,12 @@
   border-color: #cbd5e1;
 }
 
+.light-theme .form-select option,
+.light-theme .form-input option {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+
 .light-theme .node-header {
   border-bottom: 1px solid rgba(15, 23, 42, 0.08) !important;
 }
@@ -368,15 +374,19 @@ button, input, select, textarea {
 }
 
 .form-input, .form-select, .form-textarea {
-  background: rgba(0, 0, 0, 0.2);
+  background: var(--bg-tertiary);
   border: 1px solid var(--border-color);
   border-radius: 6px;
   padding: 8px 12px;
   font-size: 0.85rem;
+  color: var(--text-main);
+  width: 100%;
+  box-sizing: border-box;
   transition: var(--transition-fast);
 }
 
-.form-select option {
+.form-select option,
+.form-input option {
   background-color: var(--bg-secondary);
   color: var(--text-main);
 }
@@ -831,6 +841,22 @@ button, input, select, textarea {
   outline: none;
   cursor: pointer;
   transition: border-color var(--transition-fast);
+}
+
+.pagination-select option {
+  background-color: var(--bg-secondary);
+  color: var(--text-main);
+}
+
+.light-theme .pagination-select {
+  background: #ffffff;
+  color: #0f172a;
+  border-color: #cbd5e1;
+}
+
+.light-theme .pagination-select option {
+  background-color: #ffffff;
+  color: #0f172a;
 }
 
 .pagination-select:focus {
