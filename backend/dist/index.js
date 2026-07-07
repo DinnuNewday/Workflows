@@ -16,6 +16,7 @@ const runs_1 = __importDefault(require("./routes/runs"));
 const auth_1 = __importDefault(require("./routes/auth"));
 const queueWorker_1 = require("./queue/queueWorker");
 const triggerManager_1 = require("./triggers/triggerManager");
+const seedCrmPushNotification_1 = require("./seedCrmPushNotification");
 // Load .env from the backend folder regardless of where the process is started from
 dotenv_1.default.config({ path: path_1.default.join(__dirname, '..', '.env') });
 const app = (0, express_1.default)();
@@ -141,11 +142,15 @@ async function startServer() {
         }
         // 1. Initialize DB
         await (0, db_1.initDb)();
-        // 2. Start Database Queue Worker
+        // 2. Seed built-in workflows (idempotent — skipped if already present)
+        await (0, seedCrmPushNotification_1.seedCrmPushNotification)();
+        // 3. Start Database Queue Worker
         (0, queueWorker_1.startQueueWorker)();
-        // 3. Start triggers for active workflows
+        // 3. Start Database Queue Worker
+        (0, queueWorker_1.startQueueWorker)();
+        // 4. Start triggers for active workflows
         await (0, triggerManager_1.initAllTriggers)();
-        // 4. Start HTTP Server
+        // 5. Start HTTP Server
         app.listen(selectedPort, () => {
             console.log(`=================================================`);
             console.log(` Workflow Orchestrator running on port ${selectedPort} `);

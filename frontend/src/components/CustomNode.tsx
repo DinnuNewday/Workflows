@@ -1,10 +1,13 @@
 import { Handle, Position, NodeResizer } from '@xyflow/react';
-import { Send, Database, GitBranch, RefreshCw, Key, HelpCircle, Terminal, Clock } from 'lucide-react';
+import { useState } from 'react';
+import { Send, Database, GitBranch, RefreshCw, Key, HelpCircle, Terminal, Clock, Trash2 } from 'lucide-react';
 
-export function CustomNode({ data, selected }: any) {
+export function CustomNode({ id, data, selected }: any) {
   const type = data.type || 'api';
   const label = data.label || 'Node';
-  const execState = data.execState; // 'running', 'completed', 'failed', 'skipped' or undefined
+  const execState = data.execState;
+  const isLocked = !!data.isLocked;
+  const [hovered, setHovered] = useState(false);
 
   const getIcon = () => {
     switch (type) {
@@ -49,7 +52,12 @@ export function CustomNode({ data, selected }: any) {
   };
 
   return (
-    <div className={getClassName()} style={{ width: '100%', height: '100%', minWidth: 170, minHeight: 80, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+    <div
+      className={getClassName()}
+      style={{ width: '100%', height: '100%', minWidth: 170, minHeight: 80, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+    >
       {/* NodeResizer shows when selected */}
       <NodeResizer 
         minWidth={170} 
@@ -63,9 +71,36 @@ export function CustomNode({ data, selected }: any) {
       <Handle type="target" position={Position.Top} id="input" />
 
       <div className="node-header" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '2px', borderBottom: 'none', paddingBottom: 0, marginBottom: '6px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', width: '100%' }}>
           {getIcon()}
-          <span>{label}</span>
+          <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
+          {/* Delete button — visible on hover when canvas is not locked */}
+          {hovered && !isLocked && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                if (data.onDelete) data.onDelete(id);
+              }}
+              title="Delete this step"
+              style={{
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                width: '18px', height: '18px',
+                background: 'rgba(239,68,68,0.12)',
+                border: '1px solid rgba(239,68,68,0.35)',
+                borderRadius: '4px',
+                cursor: 'pointer',
+                color: 'var(--danger)',
+                flexShrink: 0,
+                padding: 0,
+                transition: 'background 0.15s ease, border-color 0.15s ease',
+              }}
+              onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = 'rgba(239,68,68,0.25)'; }}
+              onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = 'rgba(239,68,68,0.12)'; }}
+              className="nodrag"
+            >
+              <Trash2 size={10} />
+            </button>
+          )}
         </div>
         <div style={{ fontSize: '0.62rem', color: 'var(--accent-light)', fontFamily: 'var(--font-mono)', fontWeight: 500, letterSpacing: '0.02em', opacity: 0.85 }}>
           ref: nodes.{(data.alias || data.id || 'step').trim().replace(/[^a-zA-Z0-9_$]/g, '_')}
