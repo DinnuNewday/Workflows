@@ -624,28 +624,50 @@ export async function executeNode(
           // ─── C# Script Execution via .NET CLI ───────────────────────────────
           logs.push('Preparing C# execution environment...');
 
-          // Pre-flight: verify .NET SDK is installed before doing any file I/O
-          const sdkCheck = spawnSync('dotnet', ['--version'], { encoding: 'utf8', timeout: 10_000 });
-          if (sdkCheck.status !== 0 || sdkCheck.error) {
-            const hint = 'Install the .NET SDK from https://dotnet.microsoft.com/download and restart the server.';
-            throw new Error(`C# script execution requires the .NET SDK which was not found on this server. ${hint}`);
-          }
-          logs.push(`Detected .NET SDK: ${(sdkCheck.stdout || '').trim()}`);
-
-          // Resolve the cache directory relative to the backend root
           const cacheRoot = path.resolve(__dirname, '..', '..', '..', 'data', 'csharp_cache');
           fs.mkdirSync(cacheRoot, { recursive: true });
 
-          // Use a unique subdirectory per run so parallel jobs don't collide
-          const runId = `run_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-          const projectDir = path.join(cacheRoot, runId);
-          fs.mkdirSync(projectDir, { recursive: true });
+          // Stable cache key: hash of the script source code
+          const crypto = require('crypto');
+          const scriptHash = crypto.createHash('sha256').update(codeBody || '').digest('hex').slice(0, 16);
+          const cacheDir = path.join(cacheRoot, scriptHash);
+          const cachedDll = path.join(cacheDir, 'bin', 'Release', 'net8.0', 'Script.dll');
 
+          const contextEnv = { ...process.env, WORKFLOW_CONTEXT: JSON.stringify(evalFuncContext) };
+
+          // ── Fast path: run from cached DLL (only .NET runtime needed) ─────────
+          if (fs.existsSync(cachedDll)) {
+            logs.push('Using cached C# executable DLL.');
+            const runResult = spawnSync('dotnet', [cachedDll], {
+              timeout: 60_000,
+              encoding: 'utf8',
+              env: contextEnv,
+            });
+            const stdout = (runResult.stdout || '').trim();
+            const stderr = (runResult.stderr || '').trim();
+            if (runResult.status !== 0) {
+              throw new Error(`C# script exited with code ${runResult.status}${stderr ? `:\n${stderr}` : ''}`);
+            }
+            if (stderr) logs.push(`[csharp:stderr] ${stderr}`);
+            logs.push(`C# execution completed.`);
+            let output: any = stdout;
+            try { output = JSON.parse(stdout); } catch {}
+            return { status: 'completed', output, logs };
+          }
+
+          // ── Slow path: compile (requires .NET SDK), then cache ───────────────
+          const sdkCheck = spawnSync('dotnet', ['--version'], { encoding: 'utf8', timeout: 10_000 });
+          if (sdkCheck.status !== 0 || sdkCheck.error) {
+            throw new Error(
+              'C# script execution requires the .NET SDK which was not found on this server. ' +
+              'Install from https://dotnet.microsoft.com/download and restart the server.'
+            );
+          }
+          logs.push(`Compiling C# script (SDK ${(sdkCheck.stdout || '').trim()})...`);
+
+          fs.mkdirSync(cacheDir, { recursive: true });
           try {
-            // Build an interpolated context JSON to pass into the C# program via env var
-            const contextJson = JSON.stringify(evalFuncContext).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-
-            // Write Program.cs — wrap user code in a console app with a WORKFLOW_CONTEXT env
+            // Write Program.cs
             const programCs = `using System;
 using System.IO;
 using System.Text.Json;
@@ -657,37 +679,34 @@ class Program {
         ${codeBody}
     }
 }`;
-            fs.writeFileSync(path.join(projectDir, 'Program.cs'), programCs, 'utf8');
-
-            // Write minimal .csproj
-            const csproj = `<Project Sdk="Microsoft.NET.Sdk">
+            fs.writeFileSync(path.join(cacheDir, 'Program.cs'), programCs, 'utf8');
+            fs.writeFileSync(path.join(cacheDir, 'Script.csproj'), `<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
-</Project>`;
-            fs.writeFileSync(path.join(projectDir, 'Script.csproj'), csproj, 'utf8');
+</Project>`, 'utf8');
 
-            logs.push('Compiling C# script...');
             const buildResult = spawnSync('dotnet', ['build', '-c', 'Release', '--nologo', '-v', 'q'], {
-              cwd: projectDir,
+              cwd: cacheDir,
               timeout: 60_000,
               encoding: 'utf8',
             });
 
             if (buildResult.status !== 0) {
+              // Remove partial cache on failure so next run retries compilation
+              try { fs.rmSync(cacheDir, { recursive: true, force: true }); } catch {}
               const buildError = (buildResult.stderr || buildResult.stdout || '').trim();
               throw new Error(`C# build failed:\n${buildError}`);
             }
 
             logs.push('Build succeeded. Running script...');
-            const runResult = spawnSync('dotnet', ['run', '-c', 'Release', '--no-build', '--nologo'], {
-              cwd: projectDir,
+            const runResult = spawnSync('dotnet', [cachedDll], {
               timeout: 60_000,
               encoding: 'utf8',
-              env: { ...process.env, WORKFLOW_CONTEXT: JSON.stringify(evalFuncContext) },
+              env: contextEnv,
             });
 
             const stdout = (runResult.stdout || '').trim();
@@ -698,16 +717,13 @@ class Program {
             }
 
             if (stderr) logs.push(`[csharp:stderr] ${stderr}`);
-            logs.push(`C# execution completed. stdout:\n${stdout}`);
+            logs.push('C# execution completed.');
 
-            // Try to parse stdout as JSON; fall back to raw string
             let output: any = stdout;
             try { output = JSON.parse(stdout); } catch {}
-
             return { status: 'completed', output, logs };
-          } finally {
-            // Clean up temp project directory
-            try { fs.rmSync(projectDir, { recursive: true, force: true }); } catch {}
+          } catch (err) {
+            throw err;
           }
         } else {
           logs.push(`Executing JavaScript script...`);
