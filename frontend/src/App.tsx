@@ -1208,7 +1208,10 @@ export default function App() {
 
   // Drag and drop retained for canvas onDrop handler
   // @ts-ignore – retained for drag-to-canvas feature
-  const _onDragStart = (_event: React.DragEvent, _nodeType: string) => {};
+  const onDragStart = (event: React.DragEvent, nodeType: string) => {
+    event.dataTransfer.setData('application/reactflow', nodeType);
+    event.dataTransfer.effectAllowed = 'move';
+  };
 
   const onDragOver = useCallback((event: React.DragEvent) => {
     event.preventDefault();
@@ -3201,8 +3204,10 @@ export default function App() {
                         key={type}
                         className={`palette-float-item${isLocked ? ' palette-float-item--locked' : ''}`}
                         disabled={isLocked}
+                        draggable={!isLocked}
+                        onDragStart={isLocked ? undefined : (e) => onDragStart(e, type)}
                         onClick={isLocked ? undefined : () => addNodeToCanvas(type)}
-                        title={isLocked ? 'Canvas is locked' : `${label} — ${desc}`}
+                        title={isLocked ? 'Canvas is locked' : `${label} — drag onto canvas or click to add`}
                       >
                         <span className="palette-float-item-icon" style={{ background: `${color}18`, border: `1px solid ${color}44`, color }}>
                           {icon}
