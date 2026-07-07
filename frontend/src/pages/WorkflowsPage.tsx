@@ -1,12 +1,13 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { buildRoute } from '../routes';
+import axios from 'axios';
 import {
   Folder, Plus, Trash2, ArrowLeft, Send, Database, GitBranch, RefreshCw,
   Key, Settings, Play, History, Activity, AlertCircle, CheckCircle, Copy, Terminal,
   Save, Undo, Redo, Clock, Sun, Moon, ChevronLeft, ChevronRight, RotateCcw,
   ShieldAlert, Lock, Unlock, Square, Eye, EyeOff, LayoutGrid, List, Zap,
-  ExternalLink, X, RefreshCw as Refresh
+  ExternalLink, X, RefreshCw as Refresh, Loader, ChevronDown, ChevronUp
 } from 'lucide-react';
 import { ReactFlow, Controls, Background, MiniMap } from '@xyflow/react';
 import { useAppContext } from '../context/AppContext';
@@ -15,6 +16,78 @@ import { NodeConfigurator } from '../components/NodeConfigurator';
 export function WorkflowsPage() {
   const ctx = useAppContext();
   const navigate = useNavigate();
+
+  // ── Inline run result panel ─────────────────────────────────────────────
+  const [inlineRun, setInlineRun] = React.useState<{
+    runId: string;
+    workflowName: string;
+    workflowId: string;
+    status: 'running' | 'completed' | 'failed';
+    steps: any[];
+    startedAt: string;
+    completedAt?: string;
+    errorMessage?: string;
+    expanded: boolean;
+  } | null>(null);
+  const pollRef = React.useRef<any>(null);
+
+  const stopPolling = () => {
+    if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
+  };
+
+  const pollRun = React.useCallback(async (runId: string) => {
+    try {
+      const [runRes, stepsRes] = await Promise.all([
+        axios.get(`/api/runs/${runId}`),
+        axios.get(`/api/runs/${runId}/details`),
+      ]);
+      const run = runRes.data;
+      const steps = stepsRes.data;
+      setInlineRun(prev => prev ? {
+        ...prev,
+        status: run.status,
+        steps,
+        completedAt: run.completed_at,
+      } : prev);
+      if (run.status !== 'running') stopPolling();
+    } catch {}
+  }, []);
+
+  const handleRunInline = async (w: any, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (w.active !== 1) {
+      ctx.showToast(`"${w.name}" is inactive — activate it first.`, 'error');
+      return;
+    }
+    stopPolling();
+    setInlineRun({
+      runId: '',
+      workflowName: w.name,
+      workflowId: w.id,
+      status: 'running',
+      steps: [],
+      startedAt: new Date().toISOString(),
+      expanded: true,
+    });
+    try {
+      const headers = ctx.currentUser?.sso_token ? { 'X-SSO-Token': ctx.currentUser.sso_token } : undefined;
+      const res = await axios.post(`/api/workflows/${w.id}/trigger`, {}, { headers });
+      const runId: string = res.data.runId;
+      setInlineRun(prev => prev ? { ...prev, runId } : prev);
+      // Poll immediately then every second
+      pollRun(runId);
+      pollRef.current = setInterval(() => pollRun(runId), 1000);
+    } catch (err: any) {
+      setInlineRun(prev => prev ? {
+        ...prev, status: 'failed',
+        errorMessage: err.response?.data?.error || err.message,
+        completedAt: new Date().toISOString(),
+      } : prev);
+    }
+  };
+
+  // Stop polling on unmount
+  React.useEffect(() => () => stopPolling(), []);
   const {
     page, setPage, activeProject, setActiveProject, activeWorkflow, setActiveWorkflow,
     activeRunId, projects, setProjects, workflows, setWorkflows, runs, nodeExecutions,
@@ -309,7 +382,7 @@ export function WorkflowsPage() {
                         <button
                           className="btn btn-primary"
                           style={{ height: '30px', padding: '0 14px', fontSize: '0.76rem', gap: '5px' }}
-                          onClick={(e) => handleRunWorkflowDirect(w, e)}
+                          onClick={(e) => handleRunInline(w, e)}
                           title="Run workflow now"
                         >
                           <Play size={12} /><span>Run</span>
@@ -413,7 +486,7 @@ export function WorkflowsPage() {
                         <button
                           className="btn btn-primary"
                           style={{ height: '26px', padding: '0 11px', fontSize: '0.72rem', gap: '4px', flexShrink: 0 }}
-                          onClick={(e) => { e.stopPropagation(); handleRunWorkflowDirect(w, e); }}
+                          onClick={(e) => { e.stopPropagation(); handleRunInline(w, e); }}
                           title="Run workflow now"
                         >
                           <Play size={11} /><span>Run</span>
@@ -491,6 +564,139 @@ export function WorkflowsPage() {
       })()}
     </div>
   </div>
+
+  {/* ── Inline Run Result Panel ─────────────────────────────────────── */}
+  {inlineRun && (
+    <div style={{
+      position: 'fixed', bottom: 0, left: sidebarCollapsed ? '60px' : '220px', right: 0,
+      background: 'var(--card-bg)', borderTop: '1px solid var(--border-color)',
+      boxShadow: '0 -4px 24px rgba(0,0,0,0.25)', zIndex: 100,
+      transition: 'left 0.2s',
+    }}>
+      {/* Header bar */}
+      <div style={{
+        display: 'flex', alignItems: 'center', gap: '10px',
+        padding: '10px 20px', borderBottom: inlineRun.expanded ? '1px solid var(--border-color)' : 'none',
+        cursor: 'pointer',
+      }} onClick={() => setInlineRun(r => r ? { ...r, expanded: !r.expanded } : r)}>
+        {/* Status icon */}
+        {inlineRun.status === 'running' && (
+          <span style={{ display: 'flex', animation: 'spin 1s linear infinite' }}>
+            <Loader size={15} color="var(--accent-light)" />
+          </span>
+        )}
+        {inlineRun.status === 'completed' && <CheckCircle size={15} color="var(--success)" />}
+        {inlineRun.status === 'failed'    && <AlertCircle size={15} color="var(--danger)" />}
+
+        <span style={{ fontWeight: 600, fontSize: '0.85rem', color: 'var(--text-main)' }}>
+          {inlineRun.workflowName}
+        </span>
+        <span style={{
+          padding: '2px 8px', fontSize: '0.7rem', fontWeight: 700, borderRadius: '4px',
+          background: inlineRun.status === 'running'   ? 'rgba(99,102,241,0.15)'
+                    : inlineRun.status === 'completed' ? 'rgba(16,185,129,0.12)'
+                    : 'rgba(239,68,68,0.12)',
+          color:      inlineRun.status === 'running'   ? 'var(--accent-light)'
+                    : inlineRun.status === 'completed' ? 'var(--success)'
+                    : 'var(--danger)',
+        }}>
+          {inlineRun.status === 'running' ? 'Running…' : inlineRun.status === 'completed' ? 'Completed' : 'Failed'}
+        </span>
+
+        {inlineRun.completedAt && (
+          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+            {(() => {
+              const ms = new Date(inlineRun.completedAt).getTime() - new Date(inlineRun.startedAt).getTime();
+              return ms < 1000 ? `${ms}ms` : `${(ms/1000).toFixed(1)}s`;
+            })()}
+          </span>
+        )}
+
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          {inlineRun.runId && (
+            <button
+              className="btn btn-secondary"
+              style={{ height: '26px', padding: '0 10px', fontSize: '0.72rem', gap: '4px' }}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (inlineRun.runId) {
+                  stopPolling();
+                  navigate(buildRoute.inspector(activeProject?.id, inlineRun.runId));
+                }
+              }}
+            >
+              <ExternalLink size={11} />
+              <span>Full Inspector</span>
+            </button>
+          )}
+          <button
+            className="btn btn-secondary"
+            style={{ height: '26px', width: '26px', padding: '0', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+            onClick={(e) => { e.stopPropagation(); setInlineRun(r => r ? { ...r, expanded: !r.expanded } : r); }}
+            aria-label={inlineRun.expanded ? 'Collapse panel' : 'Expand panel'}
+          >
+            {inlineRun.expanded ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+          </button>
+          <button
+            className="btn btn-secondary"
+            style={{ height: '26px', width: '26px', padding: '0', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+            onClick={(e) => { e.stopPropagation(); stopPolling(); setInlineRun(null); }}
+            aria-label="Dismiss"
+          >
+            <X size={13} />
+          </button>
+        </div>
+      </div>
+
+      {/* Expanded step list */}
+      {inlineRun.expanded && (
+        <div style={{ maxHeight: '220px', overflowY: 'auto', padding: '10px 20px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          {inlineRun.status === 'running' && inlineRun.steps.length === 0 && (
+            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', padding: '8px 0' }}>
+              Waiting for first step to execute…
+            </div>
+          )}
+          {inlineRun.errorMessage && inlineRun.steps.length === 0 && (
+            <div style={{ fontSize: '0.8rem', color: 'var(--danger)', padding: '8px 0' }}>
+              {inlineRun.errorMessage}
+            </div>
+          )}
+          {inlineRun.steps.map((step: any, i: number) => (
+            <div key={step.id || i} style={{
+              display: 'flex', alignItems: 'center', gap: '10px', padding: '7px 12px',
+              background: 'var(--bg-tertiary)', borderRadius: '6px',
+              border: `1px solid ${step.status === 'completed' ? 'rgba(16,185,129,0.2)' : step.status === 'failed' ? 'rgba(239,68,68,0.2)' : 'rgba(99,102,241,0.2)'}`,
+            }}>
+              {step.status === 'completed' && <CheckCircle size={13} color="var(--success)" style={{ flexShrink: 0 }} />}
+              {step.status === 'failed'    && <AlertCircle size={13} color="var(--danger)"  style={{ flexShrink: 0 }} />}
+              {step.status === 'running'   && <span style={{ animation: 'spin 1s linear infinite', display: 'flex' }}><Loader size={13} color="var(--accent-light)" style={{ flexShrink: 0 }} /></span>}
+              <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-main)', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {step.node_name || step.node_id}
+              </span>
+              <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', flexShrink: 0, textTransform: 'capitalize' }}>
+                {step.node_type}
+              </span>
+              {step.error_message && (
+                <span style={{ fontSize: '0.7rem', color: 'var(--danger)', maxWidth: '260px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={step.error_message}>
+                  {step.error_message}
+                </span>
+              )}
+              {step.completed_at && step.started_at && (
+                <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', flexShrink: 0 }}>
+                  {(() => {
+                    const ms = new Date(step.completed_at).getTime() - new Date(step.started_at).getTime();
+                    return ms < 1000 ? `${ms}ms` : `${(ms/1000).toFixed(1)}s`;
+                  })()}
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )}
+
+  <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
 </>
   );
 }
