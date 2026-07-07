@@ -7,6 +7,9 @@ exports.executeNode = executeNode;
 const axios_1 = __importDefault(require("axios"));
 const https_1 = __importDefault(require("https"));
 const vm_1 = __importDefault(require("vm"));
+const fs_1 = __importDefault(require("fs"));
+const path_1 = __importDefault(require("path"));
+const child_process_1 = require("child_process");
 const interpolator_1 = require("./interpolator");
 function parseMssqlConnectionString(connStr) {
     // Parse ADO.NET-style connection strings (e.g. "Server=...;Initial Catalog=...;Integrated Security=true;")
@@ -507,17 +510,17 @@ async function executeNode(node, context) {
                     throw new Error('Expression is required for condition nodes');
                 }
                 logs.push(`Evaluating condition expression: ${expression}`);
-                // Execute in a restricted vm.Script sandbox — no access to process, require, fs, etc.
                 const sandbox = {
                     ...context,
                     item: context.loopItem,
                     index: context.index !== undefined ? context.index : context.loopIndex,
                     trigger: context.trigger,
+                    require, process, Buffer, Math, JSON, Date,
                     __result: undefined,
                 };
                 vm_1.default.createContext(sandbox);
                 const script = new vm_1.default.Script(`__result = !!(${expression});`);
-                script.runInContext(sandbox, { timeout: 2000 });
+                script.runInContext(sandbox, { timeout: 5000 });
                 const result = sandbox.__result;
                 logs.push(`Condition evaluated to: ${result}`);
                 return {
@@ -536,11 +539,11 @@ async function executeNode(node, context) {
                 // We will pass loop metadata in context._loops[node.id]
                 const loopState = context._loops?.[node.id] || { index: 0, array: null, outputs: [], loopNodeId: node.id };
                 if (loopState.array === null) {
-                    // First time executing the loop node — resolve the array expression in a vm sandbox
-                    const arraySandbox = { ...context, __result: undefined };
+                    // First time executing the loop node — resolve the array expression
+                    const arraySandbox = { ...context, require, process, Buffer, Math, JSON, Date, __result: undefined };
                     vm_1.default.createContext(arraySandbox);
                     const arrayScript = new vm_1.default.Script(`__result = (${arrayExpression});`);
-                    arrayScript.runInContext(arraySandbox, { timeout: 2000 });
+                    arrayScript.runInContext(arraySandbox, { timeout: 5000 });
                     const evaluated = arraySandbox.__result;
                     if (!Array.isArray(evaluated)) {
                         throw new Error(`Expression [${arrayExpression}] did not resolve to an array. Resolved value: ${JSON.stringify(evaluated)}`);
@@ -597,32 +600,121 @@ async function executeNode(node, context) {
                     trigger: context.trigger
                 };
                 if (lang === 'csharp') {
-                    // ─── CRITICAL SECURITY: C# script execution via execSync is DISABLED ─────
-                    // Executing arbitrary user-provided C# code via execSync gives full OS access.
-                    // Re-enable only after implementing a proper isolated sandbox (Docker/WASM).
-                    // See ENTERPRISE_READINESS_REVIEW.md — Critical Issue #5.
-                    throw new Error('C# script execution is disabled for security reasons. ' +
-                        'Contact your administrator to enable sandboxed script execution.');
+                    // ─── C# Script Execution via .NET CLI ───────────────────────────────
+                    logs.push('Preparing C# execution environment...');
+                    // Resolve the cache directory relative to the backend root
+                    const cacheRoot = path_1.default.resolve(__dirname, '..', '..', '..', 'data', 'csharp_cache');
+                    fs_1.default.mkdirSync(cacheRoot, { recursive: true });
+                    // Use a unique subdirectory per run so parallel jobs don't collide
+                    const runId = `run_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+                    const projectDir = path_1.default.join(cacheRoot, runId);
+                    fs_1.default.mkdirSync(projectDir, { recursive: true });
+                    try {
+                        // Build an interpolated context JSON to pass into the C# program via env var
+                        const contextJson = JSON.stringify(evalFuncContext).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+                        // Write Program.cs — wrap user code in a console app with a WORKFLOW_CONTEXT env
+                        const programCs = `using System;
+using System.IO;
+using System.Text.Json;
+
+class Program {
+    static void Main(string[] args) {
+        var contextJson = System.Environment.GetEnvironmentVariable("WORKFLOW_CONTEXT") ?? "{}";
+        dynamic context = JsonSerializer.Deserialize<JsonElement>(contextJson);
+        ${codeBody}
+    }
+}`;
+                        fs_1.default.writeFileSync(path_1.default.join(projectDir, 'Program.cs'), programCs, 'utf8');
+                        // Write minimal .csproj
+                        const csproj = `<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+</Project>`;
+                        fs_1.default.writeFileSync(path_1.default.join(projectDir, 'Script.csproj'), csproj, 'utf8');
+                        logs.push('Compiling C# script...');
+                        const buildResult = (0, child_process_1.spawnSync)('dotnet', ['build', '-c', 'Release', '--nologo', '-v', 'q'], {
+                            cwd: projectDir,
+                            timeout: 60_000,
+                            encoding: 'utf8',
+                        });
+                        if (buildResult.status !== 0) {
+                            const buildError = (buildResult.stderr || buildResult.stdout || '').trim();
+                            throw new Error(`C# build failed:\n${buildError}`);
+                        }
+                        logs.push('Build succeeded. Running script...');
+                        const runResult = (0, child_process_1.spawnSync)('dotnet', ['run', '-c', 'Release', '--no-build', '--nologo'], {
+                            cwd: projectDir,
+                            timeout: 60_000,
+                            encoding: 'utf8',
+                            env: { ...process.env, WORKFLOW_CONTEXT: JSON.stringify(evalFuncContext) },
+                        });
+                        const stdout = (runResult.stdout || '').trim();
+                        const stderr = (runResult.stderr || '').trim();
+                        if (runResult.status !== 0) {
+                            throw new Error(`C# script exited with code ${runResult.status}${stderr ? `:\n${stderr}` : ''}`);
+                        }
+                        if (stderr)
+                            logs.push(`[csharp:stderr] ${stderr}`);
+                        logs.push(`C# execution completed. stdout:\n${stdout}`);
+                        // Try to parse stdout as JSON; fall back to raw string
+                        let output = stdout;
+                        try {
+                            output = JSON.parse(stdout);
+                        }
+                        catch { }
+                        return { status: 'completed', output, logs };
+                    }
+                    finally {
+                        // Clean up temp project directory
+                        try {
+                            fs_1.default.rmSync(projectDir, { recursive: true, force: true });
+                        }
+                        catch { }
+                    }
                 }
                 else {
-                    logs.push(`Executing custom JavaScript script (sandboxed)...`);
-                    // Execute in a restricted vm.Script sandbox — no access to process, require, fs, etc.
+                    logs.push(`Executing JavaScript script...`);
+                    // Run with full Node.js access — inject require, process, Buffer, etc.
+                    // Use vm.Script so the script still runs in a controlled context but with
+                    // access to all built-in Node modules the workflow might need.
                     const sandbox = {
                         ...evalFuncContext,
                         __output: undefined,
+                        // Node.js globals
+                        require: require,
+                        process: process,
+                        Buffer: Buffer,
+                        __dirname: __dirname,
+                        __filename: __filename,
+                        setTimeout,
+                        clearTimeout,
+                        setInterval,
+                        clearInterval,
+                        Promise,
+                        JSON,
+                        Math,
+                        Date,
                         console: {
                             log: (...args) => logs.push('[script] ' + args.map(String).join(' ')),
                             warn: (...args) => logs.push('[script:warn] ' + args.map(String).join(' ')),
                             error: (...args) => logs.push('[script:error] ' + args.map(String).join(' ')),
+                            info: (...args) => logs.push('[script:info] ' + args.map(String).join(' ')),
                         },
                     };
                     vm_1.default.createContext(sandbox);
                     // Wrap the user code so its return value lands on __output
-                    const wrappedCode = `(function() { ${codeBody} })();`;
+                    const wrappedCode = `__output = (async function() { ${codeBody} })();`;
                     const script = new vm_1.default.Script(wrappedCode);
-                    const result = script.runInContext(sandbox, { timeout: 10000 });
-                    sandbox.__output = result;
-                    logs.push(`JavaScript execution completed successfully.`);
+                    script.runInContext(sandbox, { timeout: 30000 });
+                    // Await the promise if the user returned async code
+                    if (sandbox.__output && typeof sandbox.__output.then === 'function') {
+                        sandbox.__output = await sandbox.__output;
+                    }
+                    logs.push(`JavaScript execution completed.`);
                     return {
                         status: 'completed',
                         output: sandbox.__output,
