@@ -87,13 +87,13 @@ router.post('/login', async (req, res) => {
 });
 
 // ─── POST /api/auth/logout ───────────────────────────────────────────────────
-router.post('/logout', (req, res) => {
+router.post('/logout', requireAuth, (req, res) => {
   res.clearCookie('auth_token', { httpOnly: true, sameSite: 'strict', path: '/' });
   res.json({ message: 'Logged out successfully' });
 });
 
 // ─── GET /api/auth/profile ───────────────────────────────────────────────────
-router.get('/profile', async (req, res) => {
+router.get('/profile', requireAuth, async (req, res) => {
   try {
     const userId = req.query.userId as string;
     if (!userId) return res.status(400).json({ error: 'userId required' });
@@ -122,7 +122,7 @@ router.get('/profile', async (req, res) => {
 });
 
 // ─── PUT /api/auth/profile ───────────────────────────────────────────────────
-router.put('/profile', async (req, res) => {
+router.put('/profile', requireAuth, async (req, res) => {
   try {
     const { userId, display_name, theme, current_password, new_password, preferences } = req.body;
     if (!userId) return res.status(400).json({ error: 'userId required' });
@@ -187,7 +187,7 @@ router.put('/profile', async (req, res) => {
 });
 
 // ─── ADMIN: GET /api/auth/users — list all users ─────────────────────────────
-router.get('/users', requireAdmin, async (req, res) => {
+router.get('/users', requireAuth, requireAdmin, async (req, res) => {
   try {
     const db = getDb();
     const users = await db.all(
@@ -205,7 +205,7 @@ router.get('/users', requireAdmin, async (req, res) => {
 });
 
 // ─── ADMIN: POST /api/auth/users — create new user ───────────────────────────
-router.post('/users', requireAdmin, async (req, res) => {
+router.post('/users', requireAuth, requireAdmin, async (req, res) => {
   try {
     const parse = createUserSchema.safeParse(req.body);
     if (!parse.success) {
@@ -240,7 +240,7 @@ router.post('/users', requireAdmin, async (req, res) => {
 });
 
 // ─── ADMIN: PUT /api/auth/users/:id/status — activate / deactivate ───────────
-router.put('/users/:id/status', requireAdmin, async (req, res) => {
+router.put('/users/:id/status', requireAuth, requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
     const { active } = req.body;
@@ -267,7 +267,7 @@ router.put('/users/:id/status', requireAdmin, async (req, res) => {
 });
 
 // ─── ADMIN: PUT /api/auth/users/:id/reset-password ───────────────────────────
-router.put('/users/:id/reset-password', requireAdmin, async (req, res) => {
+router.put('/users/:id/reset-password', requireAuth, requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
     const { new_password } = req.body;
@@ -295,7 +295,7 @@ router.put('/users/:id/reset-password', requireAdmin, async (req, res) => {
 });
 
 // ─── ADMIN: GET /api/auth/audit-log — list admin actions ─────────────────────
-router.get('/audit-log', requireAdmin, async (req, res) => {
+router.get('/audit-log', requireAuth, requireAdmin, async (req, res) => {
   try {
     const db = getDb();
     const logs = await db.all(

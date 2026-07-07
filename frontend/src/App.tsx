@@ -10,6 +10,18 @@ import {
   MarkerType
 } from '@xyflow/react';
 import axios from 'axios';
+
+// ── Bootstrap axios synchronously before any component renders ──────────────
+// This ensures the Authorization header and credentials are set even if
+// the auth useEffect hasn't fired yet (prevents 401 on first API call after
+// page reload or direct URL navigation).
+;(function bootstrapAxios() {
+  const token = localStorage.getItem('orchestrator_token');
+  axios.defaults.withCredentials = true;
+  if (token) {
+    axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
+  }
+})();
 import { 
   Folder, Plus, Trash2, ArrowLeft, Send, Database, GitBranch, RefreshCw, 
   Key, Settings, Play, History, Activity, AlertCircle, CheckCircle, Copy, Terminal, Save, Undo, Redo, Clock,
