@@ -419,6 +419,10 @@ export async function initDb(): Promise<DbClient> {
   await runMigration("ALTER TABLE users ADD active INT DEFAULT 1;")
   await runMigration("ALTER TABLE users ADD preferences TEXT;");
 
+  // Queue job retry columns (HIGH #12)
+  await runMigration("ALTER TABLE queue_jobs ADD error_message TEXT;");
+  await runMigration("ALTER TABLE queue_jobs ADD retry_after DATETIME;");
+
   // Seed default example if empty
   const projectCount = await activeDb.get('SELECT COUNT(*) as count FROM projects');
   const count = projectCount?.count ?? 0;

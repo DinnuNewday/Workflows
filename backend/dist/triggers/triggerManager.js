@@ -51,8 +51,32 @@ async function registerWatcher(workflow, isInitialStartup = false) {
             console.warn(`File watcher workflow ${id} is active but has no folder path configured.`);
             return;
         }
-        // Resolve workspace relative paths if needed
+        // HIGH #10 — Path traversal prevention
+        // Resolve to absolute path and verify it stays within allowed base directories.
         const resolvedPath = path_1.default.resolve(folderPath);
+        const allowedBases = (process.env.ALLOWED_WATCH_DIRS || '')
+            .split(',')
+            .map(d => path_1.default.resolve(d.trim()))
+            .filter(Boolean);
+        // In development (no ALLOWED_WATCH_DIRS set), allow any path but warn loudly.
+        if (allowedBases.length > 0) {
+            const isAllowed = allowedBases.some(base => resolvedPath.startsWith(base + path_1.default.sep) || resolvedPath === base);
+            if (!isAllowed) {
+                console.error(`[SECURITY] File watcher for workflow ${id} rejected: ` +
+                    `path "${resolvedPath}" is outside allowed directories. ` +
+                    `Set ALLOWED_WATCH_DIRS env var to permit specific directories.`);
+                return;
+            }
+        }
+        else if (process.env.NODE_ENV === 'production') {
+            console.error(`[SECURITY] ALLOWED_WATCH_DIRS is not set in production. ` +
+                `File watcher for workflow ${id} rejected.`);
+            return;
+        }
+        else {
+            console.warn(`[SECURITY WARNING] ALLOWED_WATCH_DIRS is not set. ` +
+                `File watcher for workflow ${id} is unrestricted (development mode only).`);
+        }
         if (!fs_1.default.existsSync(resolvedPath)) {
             try {
                 fs_1.default.mkdirSync(resolvedPath, { recursive: true });

@@ -4,6 +4,8 @@ import path from 'path';
 import fs from 'fs';
 import dotenv from 'dotenv';
 import net from 'net';
+import cookieParser from 'cookie-parser';
+import rateLimit from 'express-rate-limit';
 import { initDb, getDb } from './db';
 import projectsRouter from './routes/projects';
 import workflowsRouter from './routes/workflows';
@@ -63,9 +65,43 @@ async function selectServerPort(): Promise<{ selectedPort: number; preferredPort
   throw new Error(`No available ports found in fallback list: ${candidatePorts.join(', ')}`);
 }
 
-app.use(cors());
+app.use(cors({
+  // HIGH #18 — restrict CORS to known origins
+  origin: process.env.ALLOWED_ORIGINS
+    ? process.env.ALLOWED_ORIGINS.split(',').map(o => o.trim())
+    : ['http://localhost:5173', 'http://localhost:5174', 'http://localhost:3000'],
+  credentials: true,  // required for httpOnly cookie auth
+}));
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
+app.use(cookieParser());
+
+// ── Rate limiting — HIGH #19 ────────────────────────────────────────────────
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many login attempts. Please wait 15 minutes.' },
+});
+const apiLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+app.use('/api/auth/login', authLimiter);
+
+// ── Health check — MEDIUM #25 ───────────────────────────────────────────────
+app.get('/health', async (_req, res) => {
+  try {
+    const db = getDb();
+    await db.get('SELECT 1 as ok');
+    res.json({ status: 'ok', uptime: process.uptime(), timestamp: new Date().toISOString() });
+  } catch {
+    res.status(503).json({ status: 'unhealthy', error: 'Database unreachable' });
+  }
+});
 
 // ── API Routes ──────────────────────────────────────────────────────────────
 // Auth routes are public (login endpoint must be unauthenticated)
@@ -73,9 +109,9 @@ app.use('/api/auth', authRouter);
 
 // All other API routes require a valid JWT  (Critical fix #4)
 import { requireAuth } from './middleware/auth.middleware';
-app.use('/api/projects', requireAuth, projectsRouter);
-app.use('/api/workflows', requireAuth, workflowsRouter);
-app.use('/api/runs', requireAuth, runsRouter);
+app.use('/api/projects', apiLimiter, requireAuth, projectsRouter);
+app.use('/api/workflows', apiLimiter, requireAuth, workflowsRouter);
+app.use('/api/runs', apiLimiter, requireAuth, runsRouter);
 
 // TRIGGER workflow by friendly project name and workflow name/alias
 app.post('/api/:project/:workflowname', async (req, res) => {
@@ -150,8 +186,30 @@ app.get('*', (req, res, next) => {
   });
 });
 
+// ── Global error handler — MEDIUM #15 (sanitise internal errors) ────────────
+app.use((err: any, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  const correlationId = Math.random().toString(36).slice(2, 10);
+  console.error(`[ERROR ${correlationId}] ${req.method} ${req.path}`, err);
+  res.status(err.status || 500).json({
+    error: process.env.NODE_ENV === 'production'
+      ? `An internal error occurred. Reference: ${correlationId}`
+      : err.message,
+  });
+});
+
 // Initialization
 async function startServer() {
+  // ── MEDIUM #27 — Validate critical env vars at startup ────────────────────
+  const required: string[] = [];
+  if (process.env.NODE_ENV === 'production') {
+    if (!process.env.JWT_SECRET) required.push('JWT_SECRET');
+    if (!process.env.ALLOWED_ORIGINS) required.push('ALLOWED_ORIGINS');
+  }
+  if (required.length > 0) {
+    console.error(`FATAL: Missing required environment variables: ${required.join(', ')}`);
+    process.exit(1);
+  }
+
   try {
     const { selectedPort, preferredPort, usedFallback } = await selectServerPort();
     process.env.PORT = String(selectedPort);
@@ -179,13 +237,30 @@ async function startServer() {
     await initAllTriggers();
 
     // 5. Start HTTP Server
-    app.listen(selectedPort, () => {
+    const server = app.listen(selectedPort, () => {
       console.log(`=================================================`);
       console.log(` Workflow Orchestrator running on port ${selectedPort} `);
       console.log(` REST APIs: http://localhost:${selectedPort}/api `);
       console.log(` Web App UI: http://localhost:${selectedPort} `);
       console.log(`=================================================`);
     });
+
+    // ── Graceful shutdown — MEDIUM #26 ─────────────────────────────────────
+    const shutdown = (signal: string) => {
+      console.log(`\n[${signal}] Graceful shutdown initiated...`);
+      server.close(async () => {
+        console.log('HTTP server closed. Exiting.');
+        process.exit(0);
+      });
+      // Force exit after 10s if server doesn't close cleanly
+      setTimeout(() => {
+        console.error('Forced shutdown after timeout.');
+        process.exit(1);
+      }, 10_000).unref();
+    };
+    process.on('SIGTERM', () => shutdown('SIGTERM'));
+    process.on('SIGINT',  () => shutdown('SIGINT'));
+
   } catch (error) {
     console.error('Failed to start server:', error);
     process.exit(1);

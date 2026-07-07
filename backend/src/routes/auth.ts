@@ -37,8 +37,18 @@ router.post('/login', async (req, res) => {
     const payload: AuthPayload = { sub: user.id, username: user.username, role: user.role };
     const token = jwt.sign(payload, getJwtSecret(), { expiresIn: '8h' });
 
+    // HIGH #7 — Set JWT in httpOnly cookie (not accessible to JavaScript)
+    const isProduction = process.env.NODE_ENV === 'production';
+    res.cookie('auth_token', token, {
+      httpOnly: true,
+      secure: isProduction,   // HTTPS only in production
+      sameSite: 'strict',
+      maxAge: 8 * 60 * 60 * 1000, // 8 hours in ms
+      path: '/',
+    });
+
     res.json({
-      token,
+      token, // also return in body for backwards-compat with existing frontend
       user: {
         id: user.id,
         username: user.username,
@@ -54,6 +64,12 @@ router.post('/login', async (req, res) => {
     console.error('[auth/login]', error);
     res.status(500).json({ error: 'Authentication failed' });
   }
+});
+
+// ─── POST /api/auth/logout ───────────────────────────────────────────────────
+router.post('/logout', (req, res) => {
+  res.clearCookie('auth_token', { httpOnly: true, sameSite: 'strict', path: '/' });
+  res.json({ message: 'Logged out successfully' });
 });
 
 // ─── GET /api/auth/profile ───────────────────────────────────────────────────

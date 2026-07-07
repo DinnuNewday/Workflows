@@ -300,6 +300,8 @@ export function AppLayout() {
             )}
             <button className="sidebar-signout-btn"
               onClick={() => {
+                // HIGH #7 — Clear httpOnly cookie on the server + local state
+                import('axios').then(({ default: axios }) => axios.post('/api/auth/logout').catch(() => {}));
                 localStorage.removeItem('orchestrator_user');
                 localStorage.removeItem('orchestrator_token');
                 setCurrentUser(null);

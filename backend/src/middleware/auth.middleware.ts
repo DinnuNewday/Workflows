@@ -42,14 +42,23 @@ export function getJwtSecret(): string {
   return secret;
 }
 
-// ─── requireAuth — validates JWT and populates req.user ──────────────────────
+// ─── requireAuth — validates JWT from cookie (preferred) or Authorization header ──
 export function requireAuth(req: Request, res: Response, next: NextFunction) {
-  const header = req.headers['authorization'];
-  if (!header?.startsWith('Bearer ')) {
+  // Prefer httpOnly cookie (not readable by JS — resistant to XSS)
+  let token: string | undefined = req.cookies?.auth_token;
+
+  // Fall back to Authorization header for API clients / legacy compatibility
+  if (!token) {
+    const header = req.headers['authorization'];
+    if (header?.startsWith('Bearer ')) {
+      token = header.slice(7);
+    }
+  }
+
+  if (!token) {
     return res.status(401).json({ error: 'Authentication required' });
   }
 
-  const token = header.slice(7);
   try {
     const payload = jwt.verify(token, getJwtSecret()) as AuthPayload;
     req.user = payload;

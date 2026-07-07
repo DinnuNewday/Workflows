@@ -190,21 +190,18 @@ export default function App() {
   const [showLoginPwd, setShowLoginPwd] = useState(false);
 
   useEffect(() => {
+    // HIGH #7 — Send credentials (httpOnly cookies) with every request
+    axios.defaults.withCredentials = true;
+
+    // Keep Authorization header for backwards-compat with existing API clients
     if (authToken) {
       axios.defaults.headers.common['Authorization'] = `Bearer ${authToken}`;
     } else {
       delete axios.defaults.headers.common['Authorization'];
     }
-    if (currentUser?.role) {
-      axios.defaults.headers.common['x-user-role'] = currentUser.role;
-    } else {
-      delete axios.defaults.headers.common['x-user-role'];
-    }
-    if (currentUser?.username) {
-      axios.defaults.headers.common['x-username'] = currentUser.username;
-    } else {
-      delete axios.defaults.headers.common['x-username'];
-    }
+    // Remove untrusted role/username headers — server reads these from JWT now
+    delete axios.defaults.headers.common['x-user-role'];
+    delete axios.defaults.headers.common['x-username'];
   }, [authToken, currentUser]);
 
   const loadAdminUsers = async () => {

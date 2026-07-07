@@ -8,6 +8,9 @@ const uuid_1 = require("uuid");
 const nodeExecutor_1 = require("../executor/nodeExecutor");
 let workerInterval = null;
 let isProcessing = false;
+// HIGH #12 — Retry configuration
+const MAX_ATTEMPTS = 3;
+const RETRY_BACKOFF_MS = [0, 10_000, 60_000]; // immediate, 10s, 60s
 /**
  * Triggers a workflow by creating a run and enqueuing the start nodes
  */
@@ -143,6 +146,7 @@ async function processQueue() {
     const job = await db.get(`
     SELECT * FROM queue_jobs 
     WHERE status = 'queued' 
+       OR (status = 'failed' AND attempts < ${MAX_ATTEMPTS} AND (retry_after IS NULL OR retry_after <= CURRENT_TIMESTAMP))
     ORDER BY created_at ASC 
     OFFSET 0 ROWS FETCH NEXT 1 ROWS ONLY
   `);
@@ -158,8 +162,20 @@ async function processQueue() {
         await db.run('DELETE FROM queue_jobs WHERE id = ?', [job.id]);
     }
     catch (error) {
-        console.error(`Error processing job ID ${job.id}:`, error);
-        await db.run('UPDATE queue_jobs SET status = ?, attempts = attempts + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?', ['failed', job.id]);
+        console.error(`Error processing job ID ${job.id} (attempt ${(job.attempts || 0) + 1}):`, error);
+        const newAttempts = (job.attempts || 0) + 1;
+        if (newAttempts >= MAX_ATTEMPTS) {
+            // Move to permanent failure — dead-letter
+            await db.run(`UPDATE queue_jobs SET status = 'dead_letter', attempts = ?, error_message = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [newAttempts, error.message?.slice(0, 500) || 'Unknown error', job.id]);
+            console.error(`Job ${job.id} moved to dead-letter queue after ${MAX_ATTEMPTS} attempts.`);
+        }
+        else {
+            // Exponential backoff retry
+            const backoffMs = RETRY_BACKOFF_MS[newAttempts] ?? 60_000;
+            const retryAfter = new Date(Date.now() + backoffMs).toISOString();
+            await db.run(`UPDATE queue_jobs SET status = 'failed', attempts = ?, error_message = ?, retry_after = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [newAttempts, error.message?.slice(0, 500) || 'Unknown error', retryAfter, job.id]);
+            console.warn(`Job ${job.id} failed. Retrying in ${backoffMs / 1000}s (attempt ${newAttempts}/${MAX_ATTEMPTS}).`);
+        }
     }
     finally {
         isProcessing = false;
