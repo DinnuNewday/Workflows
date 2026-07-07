@@ -865,3 +865,259 @@ button, input, select, textarea {
 .pagination-select:focus {
   border-color: var(--accent-light);
 }
+
+/* =====================================================================
+   RESPONSIVE BREAKPOINTS
+   ===================================================================== */
+
+/* ── Large desktop / standard (≥ 1280px) — no overrides needed ─────── */
+
+/* ── Medium — Tablet landscape / small laptop (768px – 1279px) ──────── */
+@media (max-width: 1279px) {
+  /* Sidebar auto-collapsed visually at medium widths */
+  .sidebar {
+    width: 64px !important;
+    padding: 15px 8px !important;
+  }
+
+  /* Node configurator drawer narrower */
+  .details-drawer {
+    min-width: 240px;
+  }
+
+  /* Top header buttons wrap more gracefully */
+  .top-header {
+    padding: 0 12px;
+    gap: 8px;
+  }
+
+  /* Card grid: 2 columns max */
+  .card-grid {
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    padding: 16px;
+  }
+
+  /* Modal content give a little breathing room */
+  .modal-content {
+    max-width: 460px;
+    margin: 0 16px;
+  }
+}
+
+/* ── Tablet portrait / mobile landscape (481px – 767px) ─────────────── */
+@media (max-width: 767px) {
+  /* Full-width sidebar hidden off-screen; app-container stays flex row
+     but sidebar shrinks to just the icon strip */
+  .app-container {
+    flex-direction: column;
+  }
+
+  /* Sidebar becomes a top/bottom nav strip */
+  .sidebar {
+    width: 100% !important;
+    height: auto !important;
+    flex-direction: row !important;
+    padding: 8px 12px !important;
+    border-right: none !important;
+    border-bottom: 1px solid var(--border-color) !important;
+    overflow-x: auto;
+    white-space: nowrap;
+    justify-content: space-between;
+    min-height: 52px;
+  }
+
+  /* Nav list becomes horizontal */
+  .nav-list {
+    flex-direction: row !important;
+    gap: 4px !important;
+    overflow-x: auto;
+  }
+
+  /* Tighten nav items */
+  .nav-item {
+    padding: 6px 10px !important;
+    font-size: 0.8rem;
+    white-space: nowrap;
+  }
+
+  /* Main content takes full remaining height */
+  .main-content {
+    height: calc(100vh - 52px);
+    overflow: hidden;
+  }
+
+  /* Card grid: 1 column on small tablets */
+  .card-grid {
+    grid-template-columns: 1fr;
+    padding: 12px;
+    gap: 12px;
+  }
+
+  /* Top header stacks on small viewports */
+  .top-header {
+    flex-wrap: wrap;
+    min-height: auto;
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  /* Run table: horizontal scroll */
+  .run-table-wrapper {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .run-table {
+    min-width: 600px;
+  }
+
+  /* Modal content: full width with small margins */
+  .modal-content {
+    max-width: calc(100vw - 24px);
+    margin: 0 12px;
+    padding: 20px;
+    border-radius: 12px;
+  }
+
+  /* Pagination wrap */
+  .pagination-container {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  /* Editor layout: stack panels vertically */
+  /* Node palette becomes a horizontal scrollable toolbar at top */
+  .editor-palette {
+    width: 100% !important;
+    height: auto !important;
+    border-right: none !important;
+    border-bottom: 1px solid var(--border-color) !important;
+    flex-direction: row !important;
+    overflow-x: auto;
+    padding: 8px !important;
+    gap: 8px !important;
+    flex-shrink: 0;
+  }
+
+  /* Config drawer becomes a bottom sheet */
+  .config-drawer-panel {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    height: 45vh !important;
+    border-left: none !important;
+    border-top: 1px solid var(--border-color) !important;
+  }
+}
+
+/* ── Mobile portrait (≤ 480px) ──────────────────────────────────────── */
+@media (max-width: 480px) {
+  /* Tighten up global spacing */
+  body {
+    font-size: 14px;
+  }
+
+  /* Card grid stays 1 column; smaller padding */
+  .card-grid {
+    padding: 8px;
+    gap: 8px;
+  }
+
+  /* Project card: compact padding */
+  .project-card {
+    padding: 12px;
+  }
+
+  /* Buttons: slightly smaller on mobile */
+  .btn {
+    padding: 6px 10px;
+    font-size: 0.8rem;
+  }
+
+  /* Top header: tighter */
+  .top-header {
+    padding: 8px;
+    gap: 6px;
+  }
+
+  .page-title {
+    font-size: 0.95rem;
+  }
+
+  .page-subtitle {
+    font-size: 0.7rem;
+  }
+
+  /* Modal: edge-to-edge on very small screens */
+  .modal-overlay {
+    align-items: flex-end;
+  }
+
+  .modal-content {
+    max-width: 100%;
+    margin: 0;
+    border-radius: 16px 16px 0 0;
+    padding: 20px 16px 28px;
+    width: 100%;
+  }
+
+  /* Logo text hidden on tiny screens — icon only */
+  .logo-text {
+    display: none;
+  }
+
+  /* Run table tighter cells */
+  .run-table th,
+  .run-table td {
+    padding: 8px 10px;
+    font-size: 0.8rem;
+  }
+
+  /* Drawer body: smaller padding */
+  .drawer-body {
+    padding: 10px;
+    gap: 10px;
+  }
+
+  .drawer-header {
+    padding: 10px 12px;
+  }
+
+  /* Pagination controls smaller */
+  .pagination-btn {
+    min-width: 28px;
+    height: 28px;
+    font-size: 0.75rem;
+  }
+
+  /* Form inputs slightly smaller */
+  .form-input,
+  .form-select,
+  .form-textarea {
+    font-size: 0.8rem;
+    padding: 7px 10px;
+  }
+}
+
+/* ── Ensure the runs table page content scrolls correctly on mobile ── */
+@media (max-width: 767px) {
+  /* Wrap the runs table to enable horizontal scroll on small screens */
+  .run-table-scroll-container {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    width: 100%;
+  }
+}
+
+/* ── Responsive 2-column form grid ──────────────────────────────────── */
+.form-grid-2col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+@media (max-width: 640px) {
+  .form-grid-2col {
+    grid-template-columns: 1fr;
+  }
+}

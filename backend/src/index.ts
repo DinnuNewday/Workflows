@@ -11,6 +11,7 @@ import runsRouter from './routes/runs';
 import authRouter from './routes/auth';
 import { startQueueWorker, triggerWorkflow } from './queue/queueWorker';
 import { initAllTriggers } from './triggers/triggerManager';
+import { seedCrmPushNotification } from './seedCrmPushNotification';
 
 // Load .env from the backend folder regardless of where the process is started from
 dotenv.config({ path: path.join(__dirname, '..', '.env') });
@@ -161,13 +162,19 @@ async function startServer() {
     // 1. Initialize DB
     await initDb();
 
-    // 2. Start Database Queue Worker
+    // 2. Seed built-in workflows (idempotent — skipped if already present)
+    await seedCrmPushNotification();
+
+    // 3. Start Database Queue Worker
     startQueueWorker();
 
-    // 3. Start triggers for active workflows
+    // 3. Start Database Queue Worker
+    startQueueWorker();
+
+    // 4. Start triggers for active workflows
     await initAllTriggers();
 
-    // 4. Start HTTP Server
+    // 5. Start HTTP Server
     app.listen(selectedPort, () => {
       console.log(`=================================================`);
       console.log(` Workflow Orchestrator running on port ${selectedPort} `);

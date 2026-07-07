@@ -1866,7 +1866,7 @@ export default function App() {
                   <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px' }}>Update your display name and view account info</div>
                 </div>
                 {/* Card body */}
-                <div style={{ padding: '24px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '18px' }}>
+                <div className="form-grid-2col" style={{ padding: '24px', gap: '18px' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '7px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Username</label>
                     <input className="form-input" value={currentUser.username} disabled style={{ opacity: 0.5, cursor: 'not-allowed', fontSize: '0.88rem' }} />
@@ -1916,7 +1916,7 @@ export default function App() {
                   </div>
                   <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Currently: {isLightTheme ? 'Light' : 'Dark'} Mode</span>
                 </div>
-                <div style={{ padding: '24px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+                <div className="form-grid-2col" style={{ padding: '24px', gap: '14px' }}>
                   {([
                     { key: 'dark' as const, label: 'Dark Mode', sub: 'Easy on the eyes — ideal for long sessions', previewBg: 'linear-gradient(160deg,#0d1117 0%,#161b22 50%,#1c2128 100%)', previewDot: '#6366f1', icon: <Moon size={20} color="#a78bfa" /> },
                     { key: 'light' as const, label: 'Light Mode', sub: 'Clean and minimal — great for bright environments', previewBg: 'linear-gradient(160deg,#f8fafc 0%,#e8edf5 50%,#dde3ee 100%)', previewDot: '#6366f1', icon: <Sun size={20} color="#f59e0b" /> },
@@ -2133,6 +2133,7 @@ export default function App() {
                     <div style={{ fontSize: '0.85rem' }}>Loading users...</div>
                   </div>
                 ) : (
+                  <div className="run-table-scroll-container">
                   <table className="run-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
                     <thead>
                       <tr>
@@ -2238,6 +2239,7 @@ export default function App() {
                       })()}
                     </tbody>
                   </table>
+                  </div>{/* /run-table-scroll-container */}
                 )}
               </div>
               )}
@@ -2363,6 +2365,7 @@ export default function App() {
             </div>
 
             <div style={{ padding: '20px', overflowY: 'auto', flex: 1 }}>
+              <div className="run-table-scroll-container">
               <table className="run-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
                 <thead>
                   <tr>
@@ -2478,6 +2481,7 @@ export default function App() {
                   )}
                 </tbody>
               </table>
+              </div>{/* /run-table-scroll-container */}
             </div>
           </>
         )}
@@ -2669,7 +2673,7 @@ export default function App() {
           <div style={{ display: 'flex', flex: 1, height: 'calc(100vh - 56px)' }}>
             
             {/* Left nodes list sidebar */}
-            <div style={{ width: '180px', borderRight: '1px solid var(--border-color)', background: 'var(--bg-secondary)', display: 'flex', flexDirection: 'column', padding: '12px', gap: '12px' }}>
+            <div className="editor-palette" style={{ width: '180px', borderRight: '1px solid var(--border-color)', background: 'var(--bg-secondary)', display: 'flex', flexDirection: 'column', padding: '12px', gap: '12px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', fontSize: '0.8rem', fontWeight: 'bold', textTransform: 'uppercase' }}>
                 <span>Actions Palette</span>
               </div>
@@ -2862,7 +2866,7 @@ export default function App() {
 
             {/* Config Drawer — only shows on node click */}
             {selectedNode && (
-              <div style={{
+              <div className="config-drawer-panel" style={{
                 width: '28%',
                 minWidth: '260px',
                 maxWidth: '480px',
@@ -2977,6 +2981,7 @@ export default function App() {
                       )}
                     </div>
 
+                    <div className="run-table-scroll-container">
                     <div className="glass" style={{ borderRadius: '16px', padding: '10px', overflow: 'hidden' }}>
                       <table className="run-table">
                         <thead>
@@ -3146,6 +3151,7 @@ export default function App() {
                         </tbody>
                       </table>
                     </div>
+                    </div>{/* /run-table-scroll-container */}
                     {/* Pagination Controls */}
                     {runsTotal > 0 && (
                       <div className="pagination-container">
@@ -3273,6 +3279,7 @@ export default function App() {
                       </button>
                     )}
                   </div>
+                  <div className="run-table-scroll-container">
                   <div className="glass" style={{ borderRadius: '16px', padding: '10px', overflow: 'hidden' }}>
                     <table className="run-table">
                       <thead>
@@ -3388,6 +3395,7 @@ export default function App() {
                       </tbody>
                     </table>
                   </div>
+                  </div>{/* /run-table-scroll-container */}
                   {/* Audit Pagination Controls */}
                   {auditTotal > 0 && (
                     <div className="pagination-container">

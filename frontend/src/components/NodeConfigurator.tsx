@@ -22,6 +22,18 @@ export function NodeConfigurator({ node, onChange, onClose, onDelete, allNodes, 
     onChange(node.id, { ...config, [key]: value }, label, alias);
   };
 
+  // Serialize objects/arrays to a formatted JSON string for textarea display.
+  // Plain strings are returned as-is so the user can type freely.
+  const toJsonString = (value: any): string => {
+    if (value === null || value === undefined) return '';
+    if (typeof value === 'string') return value;
+    try {
+      return JSON.stringify(value, null, 2);
+    } catch {
+      return String(value);
+    }
+  };
+
   const handleLabelChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     onChange(node.id, config, e.target.value, alias);
   };
@@ -210,7 +222,7 @@ export function NodeConfigurator({ node, onChange, onClose, onDelete, allNodes, 
               <textarea 
                 className="form-textarea" 
                 rows={3}
-                value={config.headers || ''} 
+                value={toJsonString(config.headers)} 
                 onChange={(e) => handleConfigChange('headers', e.target.value)} 
                 placeholder='{ "Content-Type": "application/json" }'
               />
@@ -221,7 +233,7 @@ export function NodeConfigurator({ node, onChange, onClose, onDelete, allNodes, 
               <textarea 
                 className="form-textarea" 
                 rows={5}
-                value={config.body || ''} 
+                value={toJsonString(config.body)} 
                 onChange={(e) => handleConfigChange('body', e.target.value)} 
                 placeholder='{ "name": "{{trigger.userName}}" }'
               />
