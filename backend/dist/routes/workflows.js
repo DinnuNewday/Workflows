@@ -211,9 +211,9 @@ router.put('/:id/toggle', async (req, res) => {
 router.post('/:id/trigger', async (req, res) => {
     try {
         const payload = req.body || {};
-        const authHeader = req.headers.authorization;
-        const userSsoToken = authHeader ? authHeader.replace(/^Bearer\s+/i, '') : null;
-        const triggeredBy = req.headers['x-username'] || 'manual';
+        // SSO token comes via X-SSO-Token; Authorization header is reserved for JWT auth
+        const userSsoToken = req.headers['x-sso-token'] || null;
+        const triggeredBy = req.user?.username || 'manual';
         const runId = await (0, queueWorker_1.triggerWorkflow)(req.params.id, payload, {
             allowInactive: true,
             userSsoToken: userSsoToken || undefined,
