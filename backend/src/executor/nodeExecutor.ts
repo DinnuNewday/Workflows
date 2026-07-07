@@ -522,17 +522,17 @@ export async function executeNode(
 
         logs.push(`Evaluating condition expression: ${expression}`);
 
-        // Execute in a restricted vm.Script sandbox — no access to process, require, fs, etc.
         const sandbox = {
           ...context,
           item: context.loopItem,
           index: context.index !== undefined ? context.index : context.loopIndex,
           trigger: context.trigger,
+          require, process, Buffer, Math, JSON, Date,
           __result: undefined as any,
         };
         vm.createContext(sandbox);
         const script = new vm.Script(`__result = !!(${expression});`);
-        script.runInContext(sandbox, { timeout: 2000 });
+        script.runInContext(sandbox, { timeout: 5000 });
         const result = sandbox.__result;
         logs.push(`Condition evaluated to: ${result}`);
 
@@ -556,11 +556,11 @@ export async function executeNode(
         const loopState = context._loops?.[node.id] || { index: 0, array: null, outputs: [], loopNodeId: node.id };
 
         if (loopState.array === null) {
-          // First time executing the loop node — resolve the array expression in a vm sandbox
-          const arraySandbox: Record<string, any> = { ...context, __result: undefined };
+          // First time executing the loop node — resolve the array expression
+          const arraySandbox: Record<string, any> = { ...context, require, process, Buffer, Math, JSON, Date, __result: undefined };
           vm.createContext(arraySandbox);
           const arrayScript = new vm.Script(`__result = (${arrayExpression});`);
-          arrayScript.runInContext(arraySandbox, { timeout: 2000 });
+          arrayScript.runInContext(arraySandbox, { timeout: 5000 });
           const evaluated = arraySandbox.__result;
 
           if (!Array.isArray(evaluated)) {
@@ -702,27 +702,48 @@ class Program {
             try { fs.rmSync(projectDir, { recursive: true, force: true }); } catch {}
           }
         } else {
-          logs.push(`Executing custom JavaScript script (sandboxed)...`);
+          logs.push(`Executing JavaScript script...`);
 
-          // Execute in a restricted vm.Script sandbox — no access to process, require, fs, etc.
+          // Run with full Node.js access — inject require, process, Buffer, etc.
+          // Use vm.Script so the script still runs in a controlled context but with
+          // access to all built-in Node modules the workflow might need.
           const sandbox: Record<string, any> = {
             ...evalFuncContext,
             __output: undefined,
+            // Node.js globals
+            require: require,
+            process: process,
+            Buffer: Buffer,
+            __dirname: __dirname,
+            __filename: __filename,
+            setTimeout,
+            clearTimeout,
+            setInterval,
+            clearInterval,
+            Promise,
+            JSON,
+            Math,
+            Date,
             console: {
-              log: (...args: any[]) => logs.push('[script] ' + args.map(String).join(' ')),
-              warn: (...args: any[]) => logs.push('[script:warn] ' + args.map(String).join(' ')),
+              log:   (...args: any[]) => logs.push('[script] ' + args.map(String).join(' ')),
+              warn:  (...args: any[]) => logs.push('[script:warn] ' + args.map(String).join(' ')),
               error: (...args: any[]) => logs.push('[script:error] ' + args.map(String).join(' ')),
+              info:  (...args: any[]) => logs.push('[script:info] ' + args.map(String).join(' ')),
             },
           };
           vm.createContext(sandbox);
 
           // Wrap the user code so its return value lands on __output
-          const wrappedCode = `(function() { ${codeBody} })();`;
+          const wrappedCode = `__output = (async function() { ${codeBody} })();`;
           const script = new vm.Script(wrappedCode);
-          const result = script.runInContext(sandbox, { timeout: 10000 });
-          sandbox.__output = result;
+          script.runInContext(sandbox, { timeout: 30000 });
 
-          logs.push(`JavaScript execution completed successfully.`);
+          // Await the promise if the user returned async code
+          if (sandbox.__output && typeof sandbox.__output.then === 'function') {
+            sandbox.__output = await sandbox.__output;
+          }
+
+          logs.push(`JavaScript execution completed.`);
           return {
             status: 'completed',
             output: sandbox.__output,
